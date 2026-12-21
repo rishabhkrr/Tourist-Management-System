@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, Float
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
@@ -34,8 +34,8 @@ class Booking(Base):
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     package_id: Mapped[int] = mapped_column(ForeignKey("packages.id"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    from_date: Mapped[datetime.date] = mapped_column(Date)
-    to_date: Mapped[datetime.date] = mapped_column(Date)
+    from_date: Mapped[date] = mapped_column(Date)
+    to_date: Mapped[date] = mapped_column(Date)
     travelers: Mapped[int] = mapped_column(Integer, default=1)
     comment: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="Pending")
