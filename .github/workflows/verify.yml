@@ -28,4 +28,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r backend/requirements.txt
-      - run: python -m compileall -q backend/app
+      - run: python -m compileall -q backend/app slm
