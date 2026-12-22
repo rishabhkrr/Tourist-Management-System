@@ -1,6 +1,8 @@
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -155,3 +157,20 @@ def update_issue(issue_id:int,status:str=Query(...,pattern="^(Open|In Progress|R
  row=db.get(models.SupportIssue,issue_id)
  if not row: raise HTTPException(404,"Issue not found")
  row.status=status;db.commit();return {"status":status}
+
+
+# Serve the compiled React SPA from the same origin when packaged in Docker.
+# During local development, Vite serves the frontend and proxies /api to FastAPI.
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+if STATIC_DIR.exists():
+    @app.get("/", include_in_schema=False)
+    def frontend_home():
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def frontend_routes(full_path: str):
+        candidate = (STATIC_DIR / full_path).resolve()
+        if candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(STATIC_DIR / "index.html")
