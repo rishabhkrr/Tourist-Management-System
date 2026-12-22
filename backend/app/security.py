@@ -3,7 +3,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Header
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from .database import get_db
@@ -40,3 +40,18 @@ def require_admin(user: User = Depends(get_current_user)):
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Administrator access required")
     return user
+
+
+def get_optional_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    """Resolve a bearer token when present; public assistant chat remains available to guests."""
+    if not authorization:
+        return None
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = int(payload.get("sub", ""))
+    except (JWTError, ValueError):
+        return None
+    return db.get(User, user_id)
