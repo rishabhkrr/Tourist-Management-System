@@ -1,4 +1,7 @@
 import os
+import json
+import re
+from datetime import datetime, timedelta
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -8,7 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 from .database import Base, engine, get_db, SessionLocal
 from . import models, schemas
-from .security import hash_password, verify_password, create_access_token, get_current_user, require_admin
+from .security import hash_password, verify_password, create_access_token, get_current_user, get_optional_user, require_admin
+from .assistant_ai import model_config, recommend_packages, generate_reply, fallback_reply
 
 SAMPLE_PACKAGES = [
  dict(name="Himalayan Escape",package_type="Adventure",location="Manali, India",duration="5 days / 4 nights",price=18999,image_url="https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=1200",features="Mountain views • Solang Valley • Local experiences",details="A refreshing mountain escape with guided sightseeing, comfortable stays and time to explore Old Manali.",rating=4.9),
@@ -199,6 +203,179 @@ def update_issue(issue_id:int,status:str=Query(...,pattern="^(Open|In Progress|R
  row=db.get(models.SupportIssue,issue_id)
  if not row: raise HTTPException(404,"Issue not found")
  row.status=status;db.commit();return {"status":status}
+
+
+# ------------------------------------------------------------
+# AI / SLM assistant and machine-learning recommendations
+# ------------------------------------------------------------
+@app.get("/api/assistant/status")
+def assistant_status():
+ cfg=model_config()
+ return {"configured":cfg["configured"],"provider":cfg["provider"],"model":cfg["model"]}
+
+@app.get("/api/assistant/history")
+def assistant_history(session_id:str=Query(...,min_length=20,max_length=80),user:models.User|None=Depends(get_optional_user),db:Session=Depends(get_db)):
+ session=db.scalar(select(models.AssistantSession).where(models.AssistantSession.session_key==session_id))
+ if not session: return {"session_id":session_id,"messages":[]}
+ if session.user_id is not None and (not user or session.user_id!=user.id):
+  raise HTTPException(403,"This conversation belongs to another account")
+ if session.user_id is None and user:
+  session.user_id=user.id;db.commit()
+ rows=db.scalars(select(models.AssistantMessage).where(models.AssistantMessage.session_id==session.id).order_by(models.AssistantMessage.created_at.asc()).limit(80)).all()
+ return {"session_id":session_id,"messages":[{"id":m.id,"role":m.role,"content":m.content,"helpful":m.helpful,"created_at":m.created_at} for m in rows]}
+
+@app.post("/api/assistant/chat")
+def assistant_chat(data:schemas.AssistantChatIn,user:models.User|None=Depends(get_optional_user),db:Session=Depends(get_db)):
+ message=data.message.strip()
+ if not message: raise HTTPException(422,"Please enter a message")
+ session=db.scalar(select(models.AssistantSession).where(models.AssistantSession.session_key==data.session_id))
+ if session and session.user_id is not None and (not user or session.user_id!=user.id):
+  raise HTTPException(403,"This conversation belongs to another account")
+ if not session:
+  session=models.AssistantSession(session_key=data.session_id,user_id=user.id if user else None)
+  db.add(session);db.commit();db.refresh(session)
+ elif session.user_id is None and user:
+  session.user_id=user.id;db.commit()
+
+ db.add(models.AssistantMessage(session_id=session.id,role="user",content=message))
+ session.updated_at=datetime.utcnow()
+ db.commit()
+ history_rows=db.scalars(
+  select(models.AssistantMessage).where(models.AssistantMessage.session_id==session.id)
+  .order_by(models.AssistantMessage.created_at.desc(),models.AssistantMessage.id.desc()).limit(12)
+ ).all()
+ history=[{"role":m.role,"content":m.content} for m in reversed(history_rows)]
+ packages=db.scalars(select(models.Package).where(models.Package.is_active.is_(True))).all()
+ budget_match=re.search(r"(?:under|below|within|max(?:imum)?|budget(?: of)?|less than)\s*(?:₹|rs\.?\s*)?([\d,]+)",message.lower())
+ budget_max=float(budget_match.group(1).replace(",","")) if budget_match else None
+ recommendation_rows=recommend_packages(packages,message,budget_max=budget_max,limit=4)
+ bookings=[]
+ if user:
+  own=db.scalars(
+   select(models.Booking).options(joinedload(models.Booking.package))
+   .where(models.Booking.user_id==user.id).order_by(models.Booking.created_at.desc()).limit(5)
+  ).unique().all()
+  bookings=[{"id":b.id,"package_name":b.package.name,"status":b.status,"from_date":str(b.from_date),"to_date":str(b.to_date),"travelers":b.travelers} for b in own]
+
+ catalogue_context=[{"id":p["id"],"name":p["name"],"destination":p["location"],"category":p["package_type"],"duration":p["duration"],"price_inr":p["price"],"rating":p["rating"],"highlights":p["features"]} for p in recommendation_rows]
+ system_prompt=(
+  "You are Wanderly's friendly travel assistant. Be concise, warm, and useful. "
+  "Use only the supplied live catalogue and authenticated traveller booking data for factual claims. "
+  "Never invent package availability, inclusions, prices, discounts, booking status, transport, visa rules, or payment status. "
+  "If a detail is absent, say the travel team must confirm it. Do not claim a booking has been made or changed. "
+  "You may recommend packages and draft day-wise itineraries as suggestions, clearly labelling estimates. "
+  "Never ask for passwords, OTPs, card numbers, government IDs, or other payment credentials. "
+  "For booking actions, direct the traveller to the package page and explain that a request is only confirmed by the travel team. "
+  "For support issues, direct signed-in users to /support. Use the same language as the traveller when practical. "
+  "Do not output private chain-of-thought; provide only the final answer.\n\n"
+  "LIVE PACKAGE CATALOGUE MATCHES (INR per traveller):\n"+json.dumps(catalogue_context,ensure_ascii=False)+"\n\n"
+  "AUTHENTICATED TRAVELLER BOOKINGS (only this account):\n"+json.dumps(bookings,ensure_ascii=False)
+ )
+ ai_used=False
+ try:
+  reply=generate_reply(system_prompt,history)
+  ai_used=True
+ except Exception as exc:
+  reply=fallback_reply(message,recommendation_rows,bookings)
+  if str(exc)!="AI_MODEL_NOT_CONFIGURED":
+   reply+=" The AI service is temporarily unavailable; I have kept the live package suggestions below."
+ assistant_message=models.AssistantMessage(session_id=session.id,role="assistant",content=reply)
+ db.add(assistant_message);session.updated_at=datetime.utcnow();db.commit();db.refresh(assistant_message)
+ return {
+  "session_id":data.session_id,"message_id":assistant_message.id,"reply":reply,
+  "recommended_packages":recommendation_rows,"ai_used":ai_used,
+  "model":model_config()["model"] if ai_used else None,
+  "quick_replies":["Find trips under ₹20,000","Plan a 5-day family trip","How do I book a package?","Check my booking status"]
+ }
+
+@app.delete("/api/assistant/conversations/{session_id}")
+def delete_assistant_conversation(session_id:str,user:models.User|None=Depends(get_optional_user),db:Session=Depends(get_db)):
+ session=db.scalar(select(models.AssistantSession).where(models.AssistantSession.session_key==session_id))
+ if not session: return {"deleted":True}
+ if session.user_id is not None and (not user or session.user_id!=user.id):
+  raise HTTPException(403,"This conversation belongs to another account")
+ if session.user_id is None and user:
+  session.user_id=user.id
+ db.delete(session);db.commit()
+ return {"deleted":True}
+
+@app.post("/api/assistant/feedback")
+def assistant_feedback(data:schemas.AssistantFeedbackIn,user:models.User|None=Depends(get_optional_user),db:Session=Depends(get_db)):
+ session=db.scalar(select(models.AssistantSession).where(models.AssistantSession.session_key==data.session_id))
+ if not session: raise HTTPException(404,"Conversation not found")
+ if session.user_id is not None and (not user or session.user_id!=user.id):
+  raise HTTPException(403,"This conversation belongs to another account")
+ item=db.get(models.AssistantMessage,data.message_id)
+ if not item or item.session_id!=session.id or item.role!="assistant":
+  raise HTTPException(404,"Assistant response not found")
+ item.helpful=data.helpful;db.commit()
+ return {"saved":True}
+
+@app.post("/api/ai/recommendations")
+def ai_recommendations(data:schemas.RecommendationIn,db:Session=Depends(get_db)):
+ packages=db.scalars(select(models.Package).where(models.Package.is_active.is_(True))).all()
+ results=recommend_packages(packages,data.query,data.budget_min,data.budget_max,data.category,data.limit)
+ return {"results":results,"method":"TF-IDF content similarity + preference and rating rerank","model":"Wanderly package recommender v1"}
+
+@app.get("/api/admin/ai/insights")
+def admin_ai_insights(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
+ cfg=model_config()
+ bookings=db.scalars(select(models.Booking).options(joinedload(models.Booking.package))).all()
+ packages=db.scalars(select(models.Package)).all()
+ sessions_count=db.scalar(select(func.count(models.AssistantSession.id))) or 0
+ messages_count=db.scalar(select(func.count(models.AssistantMessage.id))) or 0
+ now=datetime.utcnow()
+ months=[]
+ for offset in range(5,-1,-1):
+  month_index=now.month-offset
+  year=now.year+(month_index-1)//12
+  month=((month_index-1)%12)+1
+  months.append(f"{year:04d}-{month:02d}")
+ monthly_counts={m:0 for m in months}
+ package_counts={}
+ destination_counts={}
+ for b in bookings:
+  month=b.created_at.strftime("%Y-%m")
+  if month in monthly_counts: monthly_counts[month]+=1
+  package_counts[b.package.name]=package_counts.get(b.package.name,0)+1
+  destination_counts[b.package.location]=destination_counts.get(b.package.location,0)+1
+ values=[monthly_counts[m] for m in months]
+ if len(values)>=3:
+  xbar=(len(values)-1)/2
+  ybar=sum(values)/len(values)
+  denom=sum((i-xbar)**2 for i in range(len(values))) or 1
+  slope=sum((i-xbar)*(v-ybar) for i,v in enumerate(values))/denom
+  forecast=max(0,round(ybar+slope*len(values),1))
+  forecast_method="Linear trend over recent monthly booking counts"
+ else:
+  forecast=round(sum(values)/max(1,len(values)),1)
+  forecast_method="Historical average; not enough months for a stable trend"
+ total=len(bookings)
+ cancelled=sum(1 for b in bookings if b.status=="Cancelled")
+ confirmed=sum(1 for b in bookings if b.status=="Confirmed")
+ popular=sorted([{"name":name,"bookings":count} for name,count in package_counts.items()],key=lambda x:x["bookings"],reverse=True)[:6]
+ destinations=sorted([{"name":name,"bookings":count} for name,count in destination_counts.items()],key=lambda x:x["bookings"],reverse=True)[:6]
+ return {
+  "model":{"provider":cfg["provider"],"name":cfg["model"],"configured":cfg["configured"]},
+  "metrics":{"total_bookings":total,"confirmed_bookings":confirmed,"cancelled_bookings":cancelled,
+             "cancellation_rate":round(cancelled/total*100,1) if total else 0,
+             "catalogue_packages":len(packages),"active_packages":sum(1 for p in packages if p.is_active),
+             "assistant_conversations":sessions_count,"assistant_messages":messages_count},
+  "demand":{"months":months,"booking_counts":values,"next_month_forecast":forecast,"method":forecast_method,
+            "sample_size":total,"confidence":"low" if total<12 else "moderate"},
+  "popular_packages":popular,"popular_destinations":destinations
+ }
+
+@app.post("/api/admin/ai/test")
+def admin_ai_test(_:models.User=Depends(require_admin)):
+ cfg=model_config()
+ if not cfg["configured"]:
+  raise HTTPException(409,"AI key is not configured. Add AI_API_KEY or HF_TOKEN in the Render environment.")
+ try:
+  answer=generate_reply("You are a health-check assistant. Reply with exactly: Wanderly AI connection successful.",[{"role":"user","content":"Test the connection."}])
+  return {"connected":True,"provider":cfg["provider"],"model":cfg["model"],"sample":answer[:240]}
+ except Exception as exc:
+  raise HTTPException(502,str(exc)[:500])
 
 
 # Serve the compiled React SPA from the same origin when packaged in Docker.
