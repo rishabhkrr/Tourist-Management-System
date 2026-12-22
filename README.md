@@ -62,3 +62,12 @@ The root `Dockerfile` builds the React frontend and packages it with FastAPI, so
 5. Generate a public domain for the service. Railway checks `/api/health` before marking the deployment healthy.
 
 The same-origin deployment serves the React app and its `/api` endpoints from one domain. The local development workflow in the previous section remains unchanged.
+
+
+## AI / SLM assistant and ML recommendations
+
+Wanderly includes a customer-facing travel assistant, booking-aware answers for signed-in users, persistent chat sessions, feedback, catalogue-grounded package suggestions, and an admin AI & ML workspace.
+
+The package matcher uses TF-IDF content similarity with budget/category preferences. Admin insights show booking trends, a low-data-aware demand projection, cancellation rate, popular packages, model health and assistant usage.
+
+See [AI_SETUP.md](AI_SETUP.md) for provider configuration. The default SLM target is Qwen/Qwen3.5-4B through an OpenAI-compatible hosted inference endpoint. Set `AI_API_KEY` (or `HF_TOKEN`) in the hosting environment; do not expose provider keys in React. Until a model key is configured, the assistant remains in catalogue-matching fallback mode.
