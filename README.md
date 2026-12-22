@@ -64,10 +64,7 @@ The root `Dockerfile` builds the React frontend and packages it with FastAPI, so
 The same-origin deployment serves the React app and its `/api` endpoints from one domain. The local development workflow in the previous section remains unchanged.
 
 
-## AI / SLM assistant and ML recommendations
 
-Wanderly includes a customer-facing travel assistant, booking-aware answers for signed-in users, persistent chat sessions, feedback, catalogue-grounded package suggestions, and an admin AI & ML workspace.
+## AI / ML and our own SLM
 
-The package matcher uses TF-IDF content similarity with budget/category preferences. Admin insights show booking trends, a low-data-aware demand projection, cancellation rate, popular packages, model health and assistant usage.
-
-See [AI_SETUP.md](AI_SETUP.md) for provider configuration. The default SLM target is Qwen/Qwen3.5-4B through an OpenAI-compatible hosted inference endpoint. Set `AI_API_KEY` (or `HF_TOKEN`) in the hosting environment; do not expose provider keys in React. Until a model key is configured, the assistant remains in catalogue-matching fallback mode.
+The travel assistant and admin AI workspace are deployed. The package recommender uses TF-IDF content similarity; demand projections are simple statistical trends from stored booking records. The generative chat model is being built in-house from random initialization, with a custom BPE tokenizer and PyTorch decoder-only Transformer—no pretrained LLM weights or third-party LLM API. See the SLM training guide in slm/README.md and AI / ML setup in AI_SETUP.md. A trained checkpoint is not bundled yet: train on a GPU with an appropriately sized, licensed corpus, then install checkpoint.pt and tokenizer.json into the private inference environment.
