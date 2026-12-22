@@ -208,11 +208,13 @@ def prepare_and_tokenize() -> tuple[int, int]:
         if cached.exists():
             cached.unlink()
 
+    # Use the same memory-efficient encoder as model training. This creates fresh
+    # train.bin/val.bin caches and avoids loading the full corpus into Python RAM.
+    from slm.train import encode_splits
+    encode_splits()
+    train_tokens = (artifacts / "train.bin").stat().st_size // 2
+    val_tokens = (artifacts / "val.bin").stat().st_size // 2
     tokenizer = Tokenizer.from_file(str(artifacts / "tokenizer.json"))
-    train_text = (artifacts / "data" / "train.txt").read_text(encoding="utf-8")
-    val_text = (artifacts / "data" / "val.txt").read_text(encoding="utf-8")
-    train_tokens = len(tokenizer.encode(train_text).ids)
-    val_tokens = len(tokenizer.encode(val_text).ids)
 
     report = {
         "dataset": DATASET_ID,
