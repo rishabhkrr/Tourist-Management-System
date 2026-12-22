@@ -58,7 +58,15 @@ Do not train on the Render web service. The existing preview is a small CPU web 
 
 The app must continue to use deterministic catalogue/booking APIs for live package prices, availability and booking actions. The SLM should compose language and suggestions; it must never invent or directly change a booking status.
 
-## Dataset starting points (review terms before using)
+## Dataset used in the Colab pilot
+
+The Colab pilot uses [IndicVault](https://huggingface.co/datasets/maya-research/IndicVault), a public Hindi/Hinglish question-answer dataset whose Hugging Face dataset card declares the MIT licence. The notebook downloads `Hindi100k.json` and `Hinglish100k.json`, normalizes and deduplicates the question/response pairs, and combines them with Wanderly's small original travel seed corpus.
+
+IndicVault spans several everyday topics and is **not a travel-only corpus**. It is intended to provide an Indian-language conversational foundation. Before production, build and evaluate a separate, larger travel-domain corpus, retain attribution/provenance, and confirm the licence and file version at the time of use.
+
+The notebook stores prepared text, tokenizer, token caches, report and checkpoints in Google Drive. The data-preparation step skips downloading/rebuilding when it detects a complete verified corpus. Training supports `--resume-latest`; a tokenizer fingerprint prevents accidentally resuming with a different vocabulary.
+
+## Other dataset starting points (review terms before using)
 
 - [Bitext travel chatbot dataset](https://huggingface.co/datasets/bitext/Bitext-travel-llm-chatbot-training-dataset): English travel dialogues/QA; dataset card lists CDLA-Sharing-1.0, so review sharing obligations before commercial use.
 - [VISAI tourism QA](https://huggingface.co/datasets/VISAI-AI/tourism_QA_english_complete): 10k Thailand tourism QA pairs; access requires accepting terms, and the card suggests CC BY 4.0. It is useful for retrieval/evaluation, but its geography is not Wanderly's India catalogue.
