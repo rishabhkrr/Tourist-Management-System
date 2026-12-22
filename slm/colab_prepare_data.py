@@ -17,7 +17,12 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 from tokenizers import Tokenizer
-import ijson
+
+try:
+    import ijson
+except ImportError:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "ijson>=3.2.0"])
+    import ijson
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_ID = "maya-research/IndicVault"
@@ -28,35 +33,56 @@ VOCAB_SIZE = 8192
 
 
 def iter_json_records(path: Path):
-    """Stream JSON array records; support common wrapped JSON and JSONL layouts."""
-    # Most HF dataset JSON exports are arrays; ijson avoids loading hundreds of MB at once.
-    for prefix in ("item", "data.item", "train.item", "rows.item", "examples.item"):
+    """Stream JSON arrays/JSONL; support common wrapped JSON layouts."""
+    # Most HF exports are JSON arrays. Use streaming parser to avoid loading large files into RAM.
+    with path.open("rb") as handle:
+        first = handle.read(1)
+        while first and first.isspace():
+            first = handle.read(1)
+        handle.seek(0)
+        if first == b"[":
+            yield from ijson.items(handle, "item")
+            return
+
+    # Detect JSONL by validating the first several non-empty lines before yielding anything.
+    sample_lines = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                sample_lines.append(line)
+            if len(sample_lines) >= 3:
+                break
+    is_jsonl = bool(sample_lines)
+    for line in sample_lines:
+        try:
+            parsed = json.loads(line)
+            if not isinstance(parsed, dict):
+                is_jsonl = False
+                break
+        except json.JSONDecodeError:
+            is_jsonl = False
+            break
+    if is_jsonl:
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    yield json.loads(line)
+        return
+
+    # Try common array locations inside a top-level JSON object.
+    for prefix in ("data.item", "train.item", "rows.item", "examples.item", "records.item"):
         found = False
-        with path.open("rb") as handle:
-            for record in ijson.items(handle, prefix):
-                found = True
-                yield record
+        try:
+            with path.open("rb") as handle:
+                for record in ijson.items(handle, prefix):
+                    found = True
+                    yield record
+        except Exception:
+            continue
         if found:
             return
 
-    # Fall back to JSON Lines.
-    jsonl_count = 0
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                jsonl_count = 0
-                break
-            jsonl_count += 1
-            yield obj
-    if jsonl_count:
-        return
-
-    # Last resort for a single wrapped JSON document.
+    # Last resort for a single top-level JSON object.
     with path.open("r", encoding="utf-8") as handle:
         payload = json.load(handle)
     if isinstance(payload, list):
