@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import json
+import urllib.error
+import urllib.request
 from collections import Counter
 from typing import Any
 
@@ -15,11 +19,32 @@ from typing import Any
 TOKEN_RE = re.compile(r"[a-z0-9]{2,}", re.I)
 
 
+def _remote_slm_settings():
+    url = os.getenv("WANDERLY_SLM_URL", "").strip().rstrip("/")
+    token = os.getenv("WANDERLY_SLM_INTERNAL_TOKEN", "").strip()
+    return url, token
+
+
 def model_config() -> dict[str, Any]:
+    url, token = _remote_slm_settings()
+    if url and token:
+        request = urllib.request.Request(url + "/health", headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(request, timeout=3) as response:
+                status = json.loads(response.read().decode("utf-8"))
+                status["provider"] = "self_hosted"
+                status["model"] = status.get("model", "Wanderly-SLM-v1")
+                return status
+        except Exception as exc:
+            return {
+                "provider": "self_hosted", "model": "Wanderly-SLM-v1", "configured": False,
+                "checkpoint_present": False, "tokenizer_present": False,
+                "weights_origin": "random_initialization",
+                "reason": f"Private SLM inference service is unreachable: {str(exc)[:180]}",
+            }
     try:
         from slm.runtime import model_status
-        status = model_status()
-        return status
+        return model_status()
     except Exception:
         return {
             "provider": "self_hosted",
@@ -96,7 +121,27 @@ def recommend_packages(packages: list[Any], query: str, budget_min: float | None
 
 
 def generate_reply(system_prompt: str, history: list[dict[str, str]]) -> str:
-    """Generate only with our own trained checkpoint; never call an external model."""
+    """Generate only with our own checkpoint, locally or via our private inference service."""
+    url, token = _remote_slm_settings()
+    if url and token:
+        payload = json.dumps({"system_prompt": system_prompt, "history": history[-12:], "max_new_tokens": 120}).encode("utf-8")
+        request = urllib.request.Request(
+            url + "/generate", data=payload,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            reply = str(result.get("reply", "")).strip()
+            if not reply:
+                raise RuntimeError("Wanderly SLM returned an empty response.")
+            return reply[:3000]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            raise RuntimeError(f"Wanderly's private SLM service returned HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError("Wanderly's private SLM inference service is unreachable.") from exc
     config = model_config()
     if not config.get("configured"):
         raise RuntimeError("WANDERLY_SLM_NOT_TRAINED")
