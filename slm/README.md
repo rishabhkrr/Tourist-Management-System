@@ -81,3 +81,10 @@ A standalone authenticated API is included in server.py and Dockerfile. It runs 
 The inference service exposes authenticated GET /health and POST /generate. The main Wanderly backend calls these internal routes when WANDERLY_SLM_URL and the token are configured. Without the remote service, the app can load the model locally when PyTorch and the model artifacts are installed in the web container.
 
 This image uses a generic Python base. For GPU inference, select a GPU-capable host and install a PyTorch wheel that matches its CUDA driver; the included requirements are a starting point, not a guarantee that every GPU host uses the same wheel. The service cannot answer generative chat until checkpoint.pt and tokenizer.json have been trained and mounted.
+
+
+## Architecture smoke test
+
+Before a long training run, execute python -m slm.smoke_test. It verifies forward pass, finite loss, gradient flow and autoregressive token generation on a tiny random configuration. This test checks code wiring only; it does not measure language quality.
+
+For a quick pipeline-only run against the included tiny seed corpus, use a short context and a handful of steps: python -m slm.train --steps 20 --batch-size 4 --block-size 64 --eval-interval 10 --eval-batches 2. This deliberately overfits a tiny smoke-test corpus and is not a production training recipe.
