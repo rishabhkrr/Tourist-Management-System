@@ -78,3 +78,20 @@ class EnquiryIn(BaseModel):
 class IssueIn(BaseModel):
     subject: str
     description: str
+
+
+class AssistantChatIn(BaseModel):
+    session_id: str = Field(min_length=20, max_length=80)
+    message: str = Field(min_length=1, max_length=2000)
+
+class AssistantFeedbackIn(BaseModel):
+    session_id: str = Field(min_length=20, max_length=80)
+    message_id: int
+    helpful: bool
+
+class RecommendationIn(BaseModel):
+    query: str = Field(min_length=2, max_length=500)
+    budget_min: float | None = Field(default=None, ge=0)
+    budget_max: float | None = Field(default=None, gt=0)
+    category: str | None = Field(default=None, max_length=80)
+    limit: int = Field(default=4, ge=1, le=8)
