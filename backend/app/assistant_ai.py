@@ -116,12 +116,12 @@ def fallback_reply(message: str, recommendations: list[dict[str, Any]], bookings
         return (
             f"Based on the destinations and preferences in your message, these are good places to start: {names}. "
             "Open any package card below to see details and send a booking request. "
-            "The SLM connection is not active yet, so I’m using Wanderly’s live catalogue matcher for now."
+            "Wanderly's own SLM has not been trained and installed yet, so I’m using the live catalogue matcher for now."
         )
     if any(x in lowered for x in ("hello", "hi", "hey", "namaste")):
         return "Hello! I’m Wanderly’s travel assistant. Tell me your destination, dates, budget, group size or the kind of trip you enjoy, and I’ll help narrow it down."
     return (
         "I can help discover available packages, compare destinations and prices, suggest an itinerary, "
         "explain the booking process, and point you to support. Tell me your budget, travel dates or preferred travel style. "
-        "The hosted SLM key has not been added yet, so detailed generative answers are currently limited."
+        "Wanderly's own SLM checkpoint is not trained and installed yet, so detailed generative answers are currently limited."
     )
