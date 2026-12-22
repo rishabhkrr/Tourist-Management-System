@@ -65,3 +65,19 @@ The app must continue to use deterministic catalogue/booking APIs for live packa
 - [TravelPlanner](https://huggingface.co/datasets/osunlp/TravelPlanner): 1,225 planning benchmark queries, CC BY 4.0; use primarily for planning evaluation, not as the sole pretraining corpus.
 
 These datasets are optional sources, not pretrained models. Download/import only after reviewing the dataset card, source provenance, licences and fit for Indian travel. Keep evaluation records out of the training set.
+
+
+## Private inference service
+
+A standalone authenticated API is included in server.py and Dockerfile. It runs only our own checkpoint; it does not proxy to a third-party LLM.
+
+1. Train the model and tokenizer on a GPU machine using the steps above.
+2. Copy checkpoint.pt and tokenizer.json to a private model directory (for the container below, mount this directory at /model).
+3. Deploy the slm/Dockerfile as a separate web service with the repository root as the build context.
+4. Set WANDERLY_SLM_DIR=/model and WANDERLY_SLM_INTERNAL_TOKEN to a long random secret on the inference service.
+5. On the Wanderly website service, set WANDERLY_SLM_URL to the private inference service URL and set the same WANDERLY_SLM_INTERNAL_TOKEN.
+6. Keep the inference endpoint private/restricted at the network layer where possible; the shared token is an additional control, not a substitute for network restrictions.
+
+The inference service exposes authenticated GET /health and POST /generate. The main Wanderly backend calls these internal routes when WANDERLY_SLM_URL and the token are configured. Without the remote service, the app can load the model locally when PyTorch and the model artifacts are installed in the web container.
+
+This image uses a generic Python base. For GPU inference, select a GPU-capable host and install a PyTorch wheel that matches its CUDA driver; the included requirements are a starting point, not a guarantee that every GPU host uses the same wheel. The service cannot answer generative chat until checkpoint.pt and tokenizer.json have been trained and mounted.
