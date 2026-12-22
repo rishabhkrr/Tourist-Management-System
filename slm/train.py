@@ -1,6 +1,6 @@
 """Train the Wanderly decoder-only Transformer from random weights."""
 from __future__ import annotations
-import argparse, json, math, random
+import argparse, hashlib, json, math, random
 from pathlib import Path
 import numpy as np
 import torch
@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--eval-interval",type=int,default=250)
     parser.add_argument("--eval-batches",type=int,default=20)
     parser.add_argument("--resume",type=str,default="")
+    parser.add_argument("--resume-latest",action="store_true",help="Resume from slm/artifacts/latest_checkpoint.pt when it exists.")
     parser.add_argument("--init-checkpoint",type=str,default="")
     parser.add_argument("--seed",type=int,default=42)
     args=parser.parse_args()
@@ -103,16 +104,24 @@ def main():
     if min(len(train_data),len(val_data))<=args.block_size+1:
         raise RuntimeError("Both train and validation splits must exceed block_size + 1 tokens. Add more data or reduce --block-size.")
     config=ModelConfig(vocab_size=tokenizer.get_vocab_size(),block_size=args.block_size)
+    tokenizer_fingerprint=hashlib.sha256(tokenizer_path.read_bytes()).hexdigest()
     device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model=WanderlySLM(config).to(device)
     optimizer=torch.optim.AdamW(model.parameters(),lr=args.learning_rate,betas=(0.9,0.95),weight_decay=0.1)
     start_step=0;best_val=float("inf")
-    if args.resume:
-        checkpoint=torch.load(args.resume,map_location=device,weights_only=False)
+    resume_path=args.resume
+    latest_path=ARTIFACTS/"latest_checkpoint.pt"
+    if args.resume_latest and not resume_path and latest_path.exists():
+        resume_path=str(latest_path)
+    if resume_path:
+        checkpoint=torch.load(resume_path,map_location=device,weights_only=False)
         if checkpoint["config"]!=config.to_dict():
-            raise ValueError("Resume config/tokenizer mismatch. Use --init-checkpoint for a compatible stage or restore matching config.")
+            raise ValueError("Resume config mismatch. Use a fresh output directory or a compatible checkpoint.")
+        if checkpoint.get("tokenizer_fingerprint") != tokenizer_fingerprint:
+            raise ValueError("Checkpoint tokenizer does not match the current tokenizer. Do not resume with a different vocabulary; start a fresh training run.")
         model.load_state_dict(checkpoint["model_state"]);optimizer.load_state_dict(checkpoint["optimizer_state"])
         start_step=int(checkpoint["step"]);best_val=float(checkpoint.get("best_val_loss",float("inf")))
+        print(f"Resumed training from {resume_path} at step {start_step}")
     elif args.init_checkpoint:
         checkpoint=torch.load(args.init_checkpoint,map_location=device,weights_only=False)
         if checkpoint["config"]["vocab_size"]!=config.vocab_size:
@@ -123,23 +132,40 @@ def main():
         print(f"Initialized from Wanderly-owned checkpoint: {args.init_checkpoint}")
     print(f"Device: {device} | parameters: {model.parameter_count():,} | vocab: {config.vocab_size:,}")
     print(f"Training tokens: {len(train_data):,} | validation tokens: {len(val_data):,}")
+    if start_step >= args.steps:
+        print(f"Training already reached requested step {args.steps}.")
+        print(f"Best checkpoint: {ARTIFACTS/'checkpoint.pt'}")
+        return
     model.train()
     for step in range(start_step,args.steps):
         if step%args.eval_interval==0 or step==args.steps-1:
             losses=estimate_loss(model,train_data,val_data,args.batch_size,args.block_size,device,args.eval_batches)
-            print(f"step {step}: train loss {losses['train']:.4f} | val loss {losses['val']:.4f}")
+            print(f"step {step}: train loss {losses['train']:.4f} | val loss {losses['val']:.4f}", flush=True)
+            state={"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
+                   "config":config.to_dict(),"step":step,"best_val_loss":best_val,
+                   "parameter_count":model.parameter_count(),"training_seed":args.seed,
+                   "tokenizer_fingerprint":tokenizer_fingerprint}
+            # Always save a resumable checkpoint at evaluation boundaries.
+            torch.save(state, latest_path)
             if losses["val"]<best_val:
                 best_val=losses["val"]
-                torch.save({"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
-                            "config":config.to_dict(),"step":step,"best_val_loss":best_val,
-                            "parameter_count":model.parameter_count(),"training_seed":args.seed},
-                           ARTIFACTS/"checkpoint.pt")
+                state["best_val_loss"]=best_val
+                torch.save(state,ARTIFACTS/"checkpoint.pt")
+                print(f"Saved best checkpoint at step {step}.", flush=True)
         x,y=get_batch(train_data,args.batch_size,args.block_size,device)
         optimizer.zero_grad(set_to_none=True)
         _,loss=model(x,y)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(),1.0)
         optimizer.step()
-    print(f"Training complete. Best checkpoint: {ARTIFACTS/'checkpoint.pt'}")
+
+    # Save the final optimizer/model state as the latest resumable state.
+    final_state={"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
+                 "config":config.to_dict(),"step":args.steps,"best_val_loss":best_val,
+                 "parameter_count":model.parameter_count(),"training_seed":args.seed,
+                 "tokenizer_fingerprint":tokenizer_fingerprint}
+    torch.save(final_state,latest_path)
+    print(f"Training complete. Best checkpoint: {ARTIFACTS/'checkpoint.pt'}", flush=True)
+    print(f"Latest resumable checkpoint: {latest_path}", flush=True)
 
 if __name__=="__main__": main()
