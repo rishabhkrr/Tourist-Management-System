@@ -36,11 +36,18 @@ A second supervised chat-training run can initialize from our own base checkpoin
 
 These are data sources, not models. Download/import only after reviewing current dataset cards, provenance and usage terms. Include India-specific facts from sources you are authorised to use.
 
-## App integration
+## App integration and private inference
 
-The API calls the local runtime in slm/runtime.py when slm/artifacts/checkpoint.pt and slm/artifacts/tokenizer.json exist. Set WANDERLY_SLM_DIR to another private model-artifact directory when hosting the checkpoint outside the application bundle. Install dependencies in slm/requirements.txt on the dedicated inference service.
+A separate authenticated inference API is provided in slm/server.py and slm/Dockerfile. Train the checkpoint on a GPU machine, mount checkpoint.pt and tokenizer.json at /model in that service, and set:
 
-The current preview doesn't contain trained weights and the Render free web instance isn't a suitable GPU training environment. The custom model must be trained first and then installed on a suitable inference machine. Don't commit large weight files to Git.
+- Inference service: WANDERLY_SLM_DIR=/model
+- Inference service: WANDERLY_SLM_INTERNAL_TOKEN=<long random secret>
+- Wanderly web service: WANDERLY_SLM_URL=<private inference service URL>
+- Wanderly web service: WANDERLY_SLM_INTERNAL_TOKEN=<same secret>
+
+The website backend calls only this private Wanderly-owned inference service. The service verifies the shared bearer token and runs our own checkpoint. The web backend can also load the model locally when PyTorch and artifacts are installed in the same container, but a separate GPU inference service is recommended for the Render preview.
+
+The current preview doesn't contain trained weights and the Render free web instance isn't a suitable GPU training environment. The custom model must be trained first and then installed on a suitable inference machine. Don't commit large weight files to Git. No third-party model API key is required.
 
 ## Current ML features
 
