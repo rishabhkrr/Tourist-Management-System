@@ -43,7 +43,7 @@ python -m slm.generate --prompt "<|user|>Plan a 3-day family holiday in India un
 python -m slm.evaluate
 ```
 
-Training can resume from the best checkpoint with `--resume slm/artifacts/checkpoint.pt`. Start with a short smoke test to validate the training loop, then train on a much larger corpus. A few thousand examples may prove the pipeline works but will not produce robust general-purpose chat.
+Training can resume from the latest saved optimizer/model state with `--resume-latest`; the trainer verifies a tokenizer fingerprint before resuming. The best validation checkpoint is saved separately as `checkpoint.pt`, while `latest_checkpoint.pt` is used only for continuation. Start with a short smoke test to validate the training loop, then train on a much larger corpus. A few thousand examples may prove the pipeline works but will not produce robust general-purpose chat.
 
 ## Training stages
 
