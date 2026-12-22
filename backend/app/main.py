@@ -26,9 +26,17 @@ async def lifespan(app: FastAPI):
  try:
   if (db.scalar(select(func.count(models.Package.id))) or 0)==0:
    db.add_all([models.Package(**x) for x in SAMPLE_PACKAGES])
-  if not db.scalar(select(models.User).where(models.User.email=="admin@wanderly.local")):
-   db.add(models.User(full_name="Wanderly Admin",email="admin@wanderly.local",password_hash=hash_password("Admin123!"),is_admin=True))
-  if not db.scalar(select(models.User).where(models.User.email=="traveler@example.com")):
+  # Development-only demo users. Production admins must be explicitly configured
+  # with ADMIN_EMAIL and ADMIN_PASSWORD; no public default admin is seeded.
+  app_env = os.getenv("APP_ENV", "development").lower()
+  admin_email = os.getenv("ADMIN_EMAIL")
+  admin_password = os.getenv("ADMIN_PASSWORD")
+  if app_env != "production":
+   admin_email = admin_email or "admin@wanderly.local"
+   admin_password = admin_password or "Admin123!"
+  if admin_email and admin_password and not db.scalar(select(models.User).where(models.User.email == admin_email.lower())):
+   db.add(models.User(full_name="Wanderly Admin",email=admin_email.lower(),password_hash=hash_password(admin_password),is_admin=True))
+  if app_env != "production" and not db.scalar(select(models.User).where(models.User.email=="traveler@example.com")):
    db.add(models.User(full_name="Alex Morgan",email="traveler@example.com",password_hash=hash_password("Traveler123!")))
   db.commit()
  finally: db.close()
