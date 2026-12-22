@@ -141,17 +141,21 @@ def main():
         if step%args.eval_interval==0 or step==args.steps-1:
             losses=estimate_loss(model,train_data,val_data,args.batch_size,args.block_size,device,args.eval_batches)
             print(f"step {step}: train loss {losses['train']:.4f} | val loss {losses['val']:.4f}", flush=True)
-            state={"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
-                   "config":config.to_dict(),"step":step,"best_val_loss":best_val,
-                   "parameter_count":model.parameter_count(),"training_seed":args.seed,
-                   "tokenizer_fingerprint":tokenizer_fingerprint}
-            # Always save a resumable checkpoint at evaluation boundaries.
-            torch.save(state, latest_path)
-            if losses["val"]<best_val:
-                best_val=losses["val"]
-                state["best_val_loss"]=best_val
-                torch.save(state,ARTIFACTS/"checkpoint.pt")
+            improved = losses["val"] < best_val
+            if improved:
+                best_val = losses["val"]
+                best_state={"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
+                            "config":config.to_dict(),"step":step,"best_val_loss":best_val,
+                            "parameter_count":model.parameter_count(),"training_seed":args.seed,
+                            "tokenizer_fingerprint":tokenizer_fingerprint}
+                torch.save(best_state,ARTIFACTS/"checkpoint.pt")
                 print(f"Saved best checkpoint at step {step}.", flush=True)
+            # Store the current best validation loss in the resumable checkpoint.
+            latest_state={"model_state":model.state_dict(),"optimizer_state":optimizer.state_dict(),
+                          "config":config.to_dict(),"step":step,"best_val_loss":best_val,
+                          "parameter_count":model.parameter_count(),"training_seed":args.seed,
+                          "tokenizer_fingerprint":tokenizer_fingerprint}
+            torch.save(latest_state, latest_path)
         x,y=get_batch(train_data,args.batch_size,args.block_size,device)
         optimizer.zero_grad(set_to_none=True)
         _,loss=model(x,y)
