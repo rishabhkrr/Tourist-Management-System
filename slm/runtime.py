@@ -21,7 +21,6 @@ def model_status() -> dict:
         "configured":checkpoint.is_file() and tokenizer.is_file(),
         "model":"Wanderly-SLM-v1",
         "provider":"self_hosted",
-        "artifact_dir":str(folder),
         "checkpoint_present":checkpoint.is_file(),
         "tokenizer_present":tokenizer.is_file(),
         "weights_origin":"random_initialization",
