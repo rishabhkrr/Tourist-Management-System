@@ -49,3 +49,16 @@ See `backend/.env.example`. Set `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPI
 
 ## Legacy migration note
 The original PHP application and its assets are retained at the repository root during this migration. The replacement application lives in `frontend/` and `backend/`. The legacy database should be exported and mapped to the new schema before production cutover; no existing customer records are overwritten by this starter migration.
+
+
+## Deploy a phone-accessible preview on Railway
+
+The root `Dockerfile` builds the React frontend and packages it with FastAPI, so the app can run as one web service and use a single public URL.
+
+1. Connect Railway to your GitHub account and create a new project from this repository.
+2. Choose branch `modernization/react-python` and deploy from the repository root (Railway detects the root `Dockerfile`).
+3. Add a strong `SECRET_KEY` environment variable. Keep the generated demo credentials for preview only; change them before sharing broadly.
+4. Add a persistent volume mounted at `/data` and set `DATABASE_URL=sqlite:////data/wanderly.db` for a persistent demo database, or attach Railway PostgreSQL and set `DATABASE_URL` to its connection URL.
+5. Generate a public domain for the service. Railway checks `/api/health` before marking the deployment healthy.
+
+The same-origin deployment serves the React app and its `/api` endpoints from one domain. The local development workflow in the previous section remains unchanged.
