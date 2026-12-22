@@ -1,44 +1,52 @@
-# Wanderly AI / SLM setup
+# Wanderly AI, ML and from-scratch SLM
 
-Wanderly now includes a customer-facing travel assistant, persistent chat sessions, catalogue-grounded package recommendations, an admin AI workspace, and a lightweight content-based recommender.
+Wanderly has a customer-facing travel assistant, persistent chat sessions, catalogue-grounded package recommendations, and an admin AI workspace. The language model is **our own model trained from random initialization**. It does not use pretrained Qwen, Llama, Gemma, GPT or Gemini weights, and the chat backend does not call an external hosted LLM API.
 
-## Default SLM connector
+## The in-house SLM
 
-The backend is provider-agnostic and uses an OpenAI-compatible chat-completions endpoint. The default model is **Qwen/Qwen3.5-4B** (4B-parameter open-weight model, Apache-2.0). The web service does not download or host model weights; inference runs with the selected hosted provider or your own OpenAI-compatible endpoint.
+Source code and training guide are in the slm/ folder. The starter v1 is a compact decoder-only Transformer implemented in PyTorch:
 
-Set these variables on Render → Service → Environment:
+- 6 decoder blocks, width 384, 6 query heads / 2 KV heads, 512-token context.
+- RMSNorm, rotary position embeddings, grouped-query causal attention and SwiGLU.
+- New byte-level BPE tokenizer trained on our approved corpus (up to an 8,192-token vocabulary).
+- Random weight initialization, next-token training, validation, checkpointing and local generation.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `AI_PROVIDER` | `openai_compatible` | Provider adapter |
-| `AI_BASE_URL` | `https://router.huggingface.co/v1` | OpenAI-compatible endpoint base URL |
-| `AI_MODEL` | `Qwen/Qwen3.5-4B` | Model identifier |
-| `AI_API_KEY` | — | Provider access token (or use `HF_TOKEN`) |
+The app only marks the model as connected when both a trained checkpoint and tokenizer are installed and the local PyTorch runtime is available. Until then, the chatbot uses the safe live-catalogue recommendation fallback. There is no API key to add for the SLM.
 
-The service expects the endpoint to implement `POST /chat/completions`. For Hugging Face Inference Providers, create a user access token and verify the selected model is currently served by an enabled provider on your account. Model/provider availability and usage charges are controlled by that provider. You can alternatively point `AI_BASE_URL`, `AI_MODEL`, and `AI_API_KEY` at a dedicated vLLM, SGLang, or other OpenAI-compatible endpoint.
+## Train your own model
 
-### Optional Gemini adapter
+Use a GPU workstation, Colab/Kaggle GPU runtime or a dedicated training machine. Do not train on the low-memory Render website instance.
 
-For a managed low-latency alternative (not an open-weight SLM), configure:
+1. Install dependencies: pip install -r slm/requirements.txt
+2. Prepare corpus: python -m slm.prepare_data
+3. Train tokenizer: python -m slm.train_tokenizer
+4. Train from random weights: python -m slm.train --steps 10000 --batch-size 16
+5. Generate a sample: python -m slm.generate --prompt "<|user|>Plan a 3-day family trip under ₹25000.<|assistant|>"
+6. Evaluate held-out loss: python -m slm.evaluate
 
-- `AI_PROVIDER=gemini`
-- `AI_MODEL=gemini-3.5-flash-lite`
-- `GEMINI_API_KEY=<your key>`
+Add approved text files, JSONL or CSV records to slm/data/raw/. The included seed corpus is only a tiny pipeline smoke-test set; it cannot train a useful chat model. A serious domain SLM needs a much larger, carefully cleaned corpus. Keep a separate validation set, retain source/licence metadata, deduplicate records, and do not include customer PII, private booking histories, passwords, OTPs or payment data.
 
-Only provider keys belong in server environment variables. Never put them in React, a public repository, or browser local storage.
+A second supervised chat-training run can initialize from our own base checkpoint using --init-checkpoint after preparing a curated role-tagged chat corpus with the same tokenizer and architecture. This is still our model: all weights originate from random initialization and only continue training on approved Wanderly data.
 
-## Included AI / ML features
+## Datasets to review (optional)
 
-- Guest and signed-in chat, with per-account conversation histories.
-- Booking-aware answers for the authenticated traveller only.
-- Package discovery grounded in the active catalogue, with package cards linking to the actual detail / booking-request page.
-- Itinerary drafting and booking/support guidance; the assistant cannot claim a booking is confirmed or alter records.
-- Per-answer helpful / not-helpful feedback and clear-conversation action.
-- TF-IDF content-based package matching with budget/category preferences.
-- Admin AI dashboard with model connection diagnostics, booking demand trend projection, cancellation metrics, popular packages, assistant usage and a recommendation test console.
+- Bitext travel chatbot dataset provides English travel conversations; its dataset card lists CDLA-Sharing-1.0. Review sharing obligations before commercial training.
+- VISAI tourism QA lists 10,000 Thailand tourism QA pairs and suggests CC BY 4.0; access requires accepting its terms. It is not a substitute for Indian destination coverage.
+- TravelPlanner is a 1,225-query travel-planning benchmark under CC BY 4.0; use mainly for held-out evaluation, not as the sole pretraining dataset.
 
-## Persistence and production notes
+These are data sources, not models. Download/import only after reviewing current dataset cards, provenance and usage terms. Include India-specific facts from sources you are authorised to use.
 
-The assistant tables are created automatically by SQLAlchemy on startup. The current hosted preview uses the service's SQLite default, which is not durable across all Render instance replacements. For lasting chat histories, booking analytics and customer data, connect a persistent PostgreSQL database and set `DATABASE_URL` before production use. The existing free preview database is time-limited; use a production database plan for real customer records.
+## App integration
 
-Forecasts are statistical projections from the available booking history, not guarantees. Their confidence is labelled low when there is little history. Package matching ranks descriptions and stated preferences; it does not verify live inventory or confirm availability.
+The API calls the local runtime in slm/runtime.py when slm/artifacts/checkpoint.pt and slm/artifacts/tokenizer.json exist. Set WANDERLY_SLM_DIR to another private model-artifact directory when hosting the checkpoint outside the application bundle. Install dependencies in slm/requirements.txt on the dedicated inference service.
+
+The current preview doesn't contain trained weights and the Render free web instance isn't a suitable GPU training environment. The custom model must be trained first and then installed on a suitable inference machine. Don't commit large weight files to Git.
+
+## Current ML features
+
+- TF-IDF content-based recommendation with budget/category preferences.
+- Booking demand trend projection from live database records (not a learned forecasting model).
+- Popular package/destination and cancellation metrics.
+- Assistant sessions and message feedback.
+
+The SLM composes language; the live database remains the source of truth for current package prices, active status and a signed-in traveller's bookings. It cannot independently confirm a reservation, issue a refund or update booking data.
