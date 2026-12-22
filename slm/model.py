@@ -18,9 +18,9 @@ class RMSNorm(nn.Module):
 
 
 def rotate_half(x):
-    x_even = x[..., ::2]
-    x_odd = x[..., 1::2]
-    return torch.stack((-x_odd, x_even), dim=-1).flatten(-2)
+    half = x.shape[-1] // 2
+    first, second = x[..., :half], x[..., half:]
+    return torch.cat((-second, first), dim=-1)
 
 
 def apply_rope(q, k, cos, sin):
