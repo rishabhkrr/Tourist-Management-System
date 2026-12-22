@@ -63,3 +63,24 @@ class SupportIssue(Base):
     status: Mapped[str] = mapped_column(String(30), default="Open")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     user = relationship("User")
+
+
+class AssistantSession(Base):
+    __tablename__ = "assistant_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    session_key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    messages = relationship("AssistantMessage", back_populates="session", cascade="all, delete-orphan")
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_messages"
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("assistant_sessions.id"), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    helpful: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    session = relationship("AssistantSession", back_populates="messages")
