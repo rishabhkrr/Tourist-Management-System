@@ -15,6 +15,14 @@ The app only marks the model as connected when both a trained checkpoint and tok
 
 ## Train your own model
 
+The recommended setup is the maintained Google Colab notebook:
+
+- [Open Wanderly SLM Colab training notebook](https://colab.research.google.com/github/rishabhkrr/Tourist-Management-System/blob/modernization/react-python/notebooks/Wanderly_SLM_Colab_Training.ipynb)
+- Select a T4 GPU runtime and run all cells.
+- The notebook uses public Hindi/Hinglish IndicVault QA data (MIT licence), combines Wanderly's original travel seed examples, and writes tokenizer, token files, report and checkpoints to `MyDrive/WanderlySLM/artifacts`.
+- It reuses a verified saved corpus after a Colab reconnect and resumes from `latest_checkpoint.pt` when the tokenizer fingerprint matches.
+- The current 3,000-step run is a limited research pilot, not a production-ready travel assistant. Dedicated India travel-domain data and human evaluation are still required.
+
 Use a GPU workstation, Colab/Kaggle GPU runtime or a dedicated training machine. Do not train on the low-memory Render website instance.
 
 1. Install dependencies: pip install -r slm/requirements.txt
