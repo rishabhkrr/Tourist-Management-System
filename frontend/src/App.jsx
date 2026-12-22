@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes, useNavigate, useParams } from 'react-rout
 import { ArrowRight, ArrowUpRight, CalendarDays, CheckCircle2, Compass, Headphones, Heart, MapPin, Menu, Search, ShieldCheck, Sparkles, Star, Users, X, LayoutDashboard, Package as PackageIcon, Ticket, Mail, MessageSquare, Mountain, Palmtree, Waves, Landmark, LogOut, Plus, Pencil, Trash2, Clock3 } from 'lucide-react'
 import api from './api'
 import Admin from './Admin'
+import AssistantWidget from './AssistantWidget'
 
 // FastAPI validation errors arrive as arrays of objects. Convert them to text
 // before passing them to React so an invalid form cannot crash the whole screen.
@@ -37,7 +38,7 @@ export default function App(){
  const shared={user,packages,setPackages,setToast,openAuth:()=>setAuthOpen(true)}
  return <><header className="nav"><Link to="/" className="brand"><span className="brand-mark"><Compass size={19}/></span>wanderly<span className="brand-dot">.</span></Link><button className="mobile-menu" onClick={()=>setMenu(!menu)} aria-label="Toggle menu"><Menu/></button><nav className={menu?'nav-links show':'nav-links'}><NavLink to="/explore">Explore</NavLink><a href="/#how">How it works</a><a href="/#stories">Our story</a>{user&&<NavLink to="/my-trips">My trips</NavLink>}{user?.is_admin&&<NavLink to="/admin">Admin</NavLink>}</nav><div className="nav-actions">{user?<><span className="hello">Hi, {user.full_name.split(' ')[0]}</span><button className="avatar" onClick={logout} title="Sign out"><LogOut size={16}/></button></>:<><button className="text-btn" onClick={()=>setAuthOpen(true)}>Log in</button><button className="btn btn-dark btn-sm" onClick={()=>setAuthOpen(true)}>Get started <ArrowUpRight size={15}/></button></>}</div></header>
  <Routes><Route path="/" element={<Home {...shared}/>}/><Route path="/explore" element={<Explore {...shared}/>}/><Route path="/package/:id" element={<PackagePage {...shared}/>}/><Route path="/my-trips" element={<MyTrips {...shared}/>}/><Route path="/support" element={<Support {...shared}/>}/><Route path="/admin/*" element={<Admin {...shared}/>}/><Route path="*" element={<Home {...shared}/>}/></Routes>
- <Footer/><AuthModal open={authOpen} onClose={()=>setAuthOpen(false)} onLogin={login} onRegister={register}/>{toast&&<div className="toast"><CheckCircle2 size={17}/>{toast}</div>}</>
+ <Footer/><AssistantWidget user={user}/><AuthModal open={authOpen} onClose={()=>setAuthOpen(false)} onLogin={login} onRegister={register}/>{toast&&<div className="toast"><CheckCircle2 size={17}/>{toast}</div>}</>
 }
 
 function Home({packages,setToast}){
