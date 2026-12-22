@@ -239,9 +239,9 @@ def main() -> None:
     downloaded = download_files()
     total, _ = convert_to_jsonl(downloaded)
     train_tokens, val_tokens = prepare_and_tokenize()
-    if train_tokens < 250_000 or val_tokens < 258:
+    if train_tokens < 250_000 or val_tokens < 1_000:
         raise RuntimeError(
-            "Prepared corpus is below the pilot-training threshold. "
+            "Prepared corpus is below the pilot-training threshold (validation must contain at least 1,000 tokens). "
             f"Train={train_tokens:,}, validation={val_tokens:,}. "
             "Do not start pretraining with such a small corpus."
         )
