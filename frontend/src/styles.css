@@ -153,3 +153,45 @@
 .adm-access{min-height:65vh;padding:20px}.adm-access-card{padding:28px 20px}
 }
 @media(max-width:390px){.adm-content{padding-left:10px;padding-right:10px}.adm-sidebar nav button{padding:0 8px}.adm-stat strong{font-size:19px}.adm-quick{padding:8px;gap:6px}.adm-quick b{font-size:8px}}
+
+
+/* Wanderly AI travel assistant */
+.wly-ai-launcher{position:fixed;right:25px;bottom:23px;z-index:80;display:flex;align-items:center;gap:11px;padding:9px 16px 9px 9px;border-radius:40px;background:#254c3a;color:#fff;box-shadow:0 10px 35px #1b382d40;font-size:11px;font-weight:750;transition:.2s}
+.wly-ai-launcher:hover{transform:translateY(-3px);background:#1c402f}
+.wly-ai-launcher-icon{width:37px;height:37px;border-radius:50%;display:grid;place-items:center;background:#d4e77c;color:#294630}
+.wly-ai-launcher>i{position:absolute;right:11px;top:7px;width:7px;height:7px;border-radius:50%;background:#b8d78e;border:1px solid #254c3a}
+.wly-ai-window{position:fixed;right:22px;bottom:20px;z-index:90;width:390px;height:min(650px,calc(100dvh - 40px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #e2e9df;border-radius:16px;background:#fbfcf9;box-shadow:0 22px 80px #13251d38;animation:wly-chat-in .18s ease-out}
+@keyframes wly-chat-in{from{opacity:0;transform:translateY(9px) scale(.99)}to{opacity:1;transform:none}}
+.wly-ai-header{height:69px;flex:0 0 69px;display:flex;align-items:center;gap:11px;padding:0 14px;background:#244735;color:#fff}
+.wly-ai-avatar{width:37px;height:37px;position:relative;display:grid;place-items:center;border-radius:11px;background:#d4e77c;color:#274a35}
+.wly-ai-avatar>i{position:absolute;right:-2px;bottom:-2px;width:9px;height:9px;border-radius:50%;background:#76bf83;border:2px solid #244735}
+.wly-ai-header-title{display:grid;gap:4px;min-width:0;flex:1}.wly-ai-header-title b{font-size:12px;letter-spacing:.1px}.wly-ai-header-title small{font-size:9px;color:#d2ddcf;display:flex;align-items:center;gap:6px}.wly-ai-header-title small span{width:6px;height:6px;border-radius:50%;background:#9bd29c}
+.wly-ai-header-actions{display:flex;gap:3px}.wly-ai-header-actions button{width:29px;height:29px;display:grid;place-items:center;border-radius:7px;color:#e5eee5;background:#ffffff12}.wly-ai-header-actions button:hover{background:#ffffff25}
+.wly-ai-context{display:flex;align-items:center;gap:7px;padding:9px 13px;border-bottom:1px solid #edf1e9;color:#748373;background:#f6f8f3;font-size:8px}
+.wly-ai-context svg{color:#809b53;flex:0 0 auto}
+.wly-ai-messages{flex:1;overflow:auto;padding:15px 12px 10px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
+.wly-ai-day{display:flex;align-items:center;justify-content:center;margin:1px 0 3px}.wly-ai-day span{font-size:7px;letter-spacing:1.5px;font-weight:800;color:#a3aea0}
+.wly-ai-message{display:flex;align-items:flex-end;gap:7px;max-width:95%}.wly-ai-message.user{align-self:flex-end;justify-content:flex-end}.wly-ai-message.assistant{align-self:flex-start}
+.wly-ai-mini-avatar{width:23px;height:23px;flex:0 0 23px;border-radius:8px;background:#e9f0e2;color:#597750;display:grid;place-items:center;margin-bottom:2px}
+.wly-ai-bubble{max-width:calc(100% - 30px);padding:10px 11px;border-radius:12px 12px 12px 3px;background:#fff;border:1px solid #e9eee6;color:#566454;box-shadow:0 3px 10px #263c2507}
+.wly-ai-message.user .wly-ai-bubble{background:#eaf1e4;border-color:#e0ead9;color:#405440;border-radius:12px 12px 3px 12px}
+.wly-ai-copy{font-size:10px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.wly-ai-package-list{display:grid;gap:7px;margin-top:9px}
+.wly-ai-package{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid #e9eee5;border-radius:8px;background:#fafcf8;text-decoration:none}
+.wly-ai-package:hover{border-color:#c5d4b7;background:#f4f8ef}
+.wly-ai-package img{width:46px;height:46px;border-radius:6px;object-fit:cover;background:#e9eee5}
+.wly-ai-package>span{display:grid;gap:3px;flex:1;min-width:0}.wly-ai-package b{font-size:9px;color:#425442}.wly-ai-package small{font-size:7px;color:#909c8e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wly-ai-package strong{font-size:8px;color:#52724c}.wly-ai-package>svg{color:#9ca899;flex:0 0 auto}
+.wly-ai-feedback{display:flex;align-items:center;gap:7px;margin-top:8px;padding-top:6px;border-top:1px solid #f0f2ed}.wly-ai-feedback span{font-size:7px;color:#9aa49a;margin-right:auto}.wly-ai-feedback button{width:22px;height:22px;display:grid;place-items:center;border-radius:5px;background:transparent;color:#a2ada0}.wly-ai-feedback button:hover,.wly-ai-feedback button.chosen{background:#eaf1e6;color:#52754b}
+.wly-ai-starters{display:grid;gap:6px;margin:1px 0 5px 30px;max-width:86%}.wly-ai-starters button{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #e1e9dc;border-radius:20px;padding:8px 11px;background:#fff;text-align:left;color:#60725e;font-size:8px}.wly-ai-starters button:hover{background:#f1f6ed;border-color:#cbd9c1}.wly-ai-starters button svg{transform:rotate(45deg);color:#899b6f}
+.wly-ai-quick-replies{display:flex;gap:6px;padding:5px 12px 9px;overflow-x:auto;scrollbar-width:none}.wly-ai-quick-replies::-webkit-scrollbar{display:none}.wly-ai-quick-replies button{flex:0 0 auto;border:1px solid #e1e9dc;border-radius:20px;background:#fff;color:#6e7e69;padding:6px 9px;font-size:7px;white-space:nowrap}
+.wly-ai-quick-replies button:hover{background:#eff5e9}
+.wly-ai-compose{display:flex;align-items:flex-end;gap:8px;padding:10px 11px;background:#fff;border-top:1px solid #e9eee6}
+.wly-ai-compose textarea{flex:1;min-height:39px;max-height:100px;resize:none;outline:0;border:1px solid #e5ebe1;border-radius:9px;background:#fbfcf9;padding:10px 11px;font-size:10px;line-height:1.4;color:#435342}
+.wly-ai-compose textarea:focus{border-color:#aebf9e;box-shadow:0 0 0 2px #eff5e9}.wly-ai-compose textarea::placeholder{color:#a1ab9f}
+.wly-ai-compose>button{width:38px;height:38px;flex:0 0 38px;border-radius:9px;display:grid;place-items:center;background:#2c553e;color:#fff}
+.wly-ai-compose>button:disabled{background:#e6ebe2;color:#aab4a8;cursor:not-allowed}
+.wly-ai-disclaimer{text-align:center;padding:0 10px 9px;background:#fff;color:#a2aba0;font-size:7px}
+.wly-ai-typing{display:flex;align-items:center;gap:4px;height:14px;padding:0 3px}.wly-ai-typing i{width:5px;height:5px;border-radius:50%;background:#91a58a;animation:wly-dot 1s infinite ease-in-out}.wly-ai-typing i:nth-child(2){animation-delay:.15s}.wly-ai-typing i:nth-child(3){animation-delay:.3s}
+@keyframes wly-dot{0%,80%,100%{opacity:.35;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
+.adm-shell~.wly-ai-launcher,.adm-shell~.wly-ai-window{display:none}
+@media(max-width:600px){.wly-ai-launcher{right:13px;bottom:13px;padding:7px 13px 7px 7px;gap:8px;font-size:10px}.wly-ai-launcher-icon{width:34px;height:34px}.wly-ai-window{right:0;bottom:0;width:100%;height:min(82dvh,690px);border-radius:16px 16px 0 0;border-bottom:0}.wly-ai-header{height:62px;flex-basis:62px}.wly-ai-messages{padding:13px 11px 8px}.wly-ai-compose{padding:9px 10px calc(9px + env(safe-area-inset-bottom))}.wly-ai-disclaimer{padding-bottom:calc(8px + env(safe-area-inset-bottom))}}
