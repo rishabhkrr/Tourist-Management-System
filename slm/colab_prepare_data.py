@@ -231,7 +231,49 @@ def prepare_and_tokenize() -> tuple[int, int]:
     return train_tokens, val_tokens
 
 
+def existing_artifacts_ready() -> bool:
+    """Reuse a complete persisted corpus after a Colab reconnect/Run All."""
+    artifacts = ROOT / "slm" / "artifacts"
+    required = [
+        artifacts / "tokenizer.json",
+        artifacts / "train.bin",
+        artifacts / "val.bin",
+        artifacts / "data_report.json",
+        artifacts / "data" / "manifest.json",
+        artifacts / "data" / "train.txt",
+        artifacts / "data" / "val.txt",
+    ]
+    if not all(path.is_file() for path in required):
+        return False
+    try:
+        report = json.loads((artifacts / "data_report.json").read_text(encoding="utf-8"))
+        if report.get("dataset") != DATASET_ID:
+            return False
+        train_tokens = (artifacts / "train.bin").stat().st_size // 2
+        val_tokens = (artifacts / "val.bin").stat().st_size // 2
+        return (
+            train_tokens == int(report.get("train_tokens", -1))
+            and val_tokens == int(report.get("validation_tokens", -1))
+            and train_tokens >= 250_000
+            and val_tokens >= 1_000
+        )
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+
 def main() -> None:
+    if existing_artifacts_ready():
+        report_path = ROOT / "slm" / "artifacts" / "data_report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        print("Verified persisted corpus found; skipping dataset download and tokenizer rebuild.")
+        print(json.dumps(report, indent=2))
+        return
+
+    artifacts = ROOT / "slm" / "artifacts"
+    stale_report = artifacts / "data_report.json"
+    if stale_report.exists():
+        stale_report.unlink()
+
     # Remove any partial output from the earlier restricted COILD attempt.
     stale_file = RAW_DIR / "coild_tourism_source_reviewed.jsonl"
     if stale_file.exists():
