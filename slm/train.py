@@ -17,6 +17,36 @@ def load_tokens(path):
     if len(tokens)<1000: raise RuntimeError(f"Dataset {path} has only {len(tokens)} tokens; add more training text.")
     return tokens
 
+def encode_text_streaming(text_path, output_path, tokenizer, chunk_chars=250_000):
+    """Encode a large line-oriented text corpus without loading it all into RAM."""
+    total_tokens = 0
+    buffer = []
+    buffered_chars = 0
+
+    def flush(handle):
+        nonlocal total_tokens, buffer, buffered_chars
+        if not buffer:
+            return
+        chunk = "".join(buffer)
+        ids = tokenizer.encode(chunk).ids
+        if ids and max(ids) > 65535:
+            raise ValueError("Tokenizer vocabulary is too large for the current uint16 data writer.")
+        np.asarray(ids, dtype=np.uint16).tofile(handle)
+        total_tokens += len(ids)
+        buffer = []
+        buffered_chars = 0
+
+    with text_path.open("r", encoding="utf-8") as source, output_path.open("wb") as output:
+        for line in source:
+            buffer.append(line)
+            buffered_chars += len(line)
+            if buffered_chars >= chunk_chars:
+                flush(output)
+        flush(output)
+
+    return total_tokens
+
+
 def encode_splits():
     tokenizer_path=ARTIFACTS/"tokenizer.json"
     if not tokenizer_path.exists(): raise FileNotFoundError("Run python -m slm.train_tokenizer first.")
@@ -24,11 +54,10 @@ def encode_splits():
     for split in ("train","val"):
         txt=ARTIFACTS/"data"/f"{split}.txt"
         if not txt.exists(): raise FileNotFoundError("Run python -m slm.prepare_data first.")
-        text=txt.read_text(encoding="utf-8")
-        ids=tokenizer.encode(text).ids
-        if max(ids,default=0)>65535: raise ValueError("Tokenizer vocabulary is too large for the current uint16 data writer.")
-        np.asarray(ids,dtype=np.uint16).tofile(ARTIFACTS/f"{split}.bin")
-        print(f"{split}: {len(ids):,} tokens")
+        token_count = encode_text_streaming(txt, ARTIFACTS/f"{split}.bin", tokenizer)
+        if token_count < 1000:
+            raise RuntimeError(f"{split} contains only {token_count} tokens; add more training data.")
+        print(f"{split}: {token_count:,} tokens")
     return tokenizer
 
 def get_batch(data,batch_size,block_size,device):
