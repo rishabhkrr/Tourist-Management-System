@@ -1,158 +1,160 @@
-"""Prepare the public COILD Tourism corpus for the from-scratch Wanderly SLM.
+"""Prepare a public Hindi/Hinglish conversational corpus for Wanderly SLM.
 
-Only Hindi-source, source-reviewed tourism files are used. TSV and TSV-formatted
-TXT files are supported. This script downloads, filters, deduplicates, converts
-to JSONL, splits data, trains Wanderly's own tokenizer, invalidates stale token
-caches, and reports usable token counts. It does NOT train the Transformer.
+Uses the public MIT-licensed IndicVault dataset (Hindi + Hinglish), adds
+Wanderly's own travel-domain seed corpus, performs deterministic split/dedup,
+trains a new tokenizer, clears stale token caches, and reports token counts.
+This is a broad Indian-language base corpus, NOT a travel-only corpus.
+It does NOT train the Transformer.
 """
 from __future__ import annotations
 
-import csv
 import json
-import os
 import re
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
-from huggingface_hub import snapshot_download
+from huggingface_hub import hf_hub_download
 from tokenizers import Tokenizer
+import ijson
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASET_ID = "coild-aikosh/Tourism"
-DOWNLOAD_DIR = Path("/content/india-tourism-data")
+DATASET_ID = "maya-research/IndicVault"
 RAW_DIR = ROOT / "slm" / "data" / "raw"
-OUTPUT_JSONL = RAW_DIR / "coild_tourism_source_reviewed.jsonl"
+OUTPUT_JSONL = RAW_DIR / "indicvault_hindi_hinglish.jsonl"
+FILES = ("Hindi100k.json", "Hinglish100k.json")
 VOCAB_SIZE = 8192
 
 
-def is_hindi_pair(path: Path) -> bool:
-    return any(re.match(r"^HIN[-_]", part, flags=re.IGNORECASE) for part in path.parts)
+def iter_json_records(path: Path):
+    """Stream JSON array records; support common wrapped JSON and JSONL layouts."""
+    # Most HF dataset JSON exports are arrays; ijson avoids loading hundreds of MB at once.
+    for prefix in ("item", "data.item", "train.item", "rows.item", "examples.item"):
+        found = False
+        with path.open("rb") as handle:
+            for record in ijson.items(handle, prefix):
+                found = True
+                yield record
+        if found:
+            return
 
-
-def is_source_reviewed(path: Path) -> bool:
-    return any(part.lower().replace("-", "_") == "source_reviewed" for part in path.parts)
-
-
-def language_code(path: Path) -> str:
-    for part in path.parts:
-        match = re.match(r"^HIN[-_]([A-Z]{2,4})$", part, flags=re.IGNORECASE)
-        if match:
-            return match.group(1).upper()
-    return "INDIC"
-
-
-def parse_translation_file(path: Path, lang: str, seen: set[tuple[str, str]]) -> tuple[list[dict[str, str]], int]:
-    accepted: list[dict[str, str]] = []
-    bad_rows = 0
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.reader(handle, delimiter="\t")
-        for row in reader:
-            if len(row) < 3:
-                bad_rows += 1
+    # Fall back to JSON Lines.
+    jsonl_count = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
                 continue
-            first_three = " ".join(cell.strip().lower() for cell in row[:3])
-            if "src_hi" in first_three or "tgt_" in first_three:
-                continue
-            source = re.sub(r"\s+", " ", row[1]).strip()
-            target = re.sub(r"\s+", " ", row[2]).strip()
-            if not (8 <= len(source) <= 5000 and 8 <= len(target) <= 5000):
-                bad_rows += 1
-                continue
-            key = (source.casefold(), target.casefold())
-            if key in seen:
-                continue
-            seen.add(key)
-            accepted.append({
-                "text": (
-                    f"<|user|>Translate this Hindi tourism content into {lang}: {source}"
-                    f"<|assistant|>{target}<|eos|>"
-                )
-            })
-    return accepted, bad_rows
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                jsonl_count = 0
+                break
+            jsonl_count += 1
+            yield obj
+    if jsonl_count:
+        return
+
+    # Last resort for a single wrapped JSON document.
+    with path.open("r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if isinstance(payload, list):
+        yield from payload
+    elif isinstance(payload, dict):
+        for key in ("data", "train", "rows", "examples", "records"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                yield from value
+                return
+        if "question" in payload and "response" in payload:
+            yield payload
+        else:
+            raise ValueError(f"Unrecognized JSON structure in {path}")
 
 
-def download_reviewed_files() -> list[Path]:
-    print(f"Downloading {DATASET_ID} ...", flush=True)
-    token = os.environ.get("HF_TOKEN") or None
-    try:
-        snapshot_download(
+def download_files() -> list[tuple[str, Path]]:
+    downloaded = []
+    print(f"Downloading public dataset: {DATASET_ID}", flush=True)
+    for filename in FILES:
+        print(f"Downloading {filename} ...", flush=True)
+        local_path = hf_hub_download(
             repo_id=DATASET_ID,
             repo_type="dataset",
-            local_dir=str(DOWNLOAD_DIR),
-            allow_patterns=["*.tsv", "**/*.tsv", "*.txt", "**/*.txt", "README.md", "**/README.md"],
-            token=token,
+            filename=filename,
         )
-    except Exception as exc:
-        message = str(exc)
-        if "gated" in message.lower() or "401" in message or "403" in message:
-            raise RuntimeError(
-                "Hugging Face requires dataset access approval for this account. "
-                "Open the dataset page, review/accept its conditions, then set HF_TOKEN "
-                "in Colab Secrets and rerun this cell. Do not paste your token into ChatGPT."
-            ) from exc
-        raise
-
-    candidates = [
-        p for p in DOWNLOAD_DIR.rglob("*")
-        if p.is_file() and p.suffix.lower() in {".tsv", ".txt"}
-        and is_source_reviewed(p) and is_hindi_pair(p)
-    ]
-    if not candidates:
-        examples = [str(p.relative_to(DOWNLOAD_DIR)) for p in list(DOWNLOAD_DIR.rglob("*"))[:40]]
-        raise RuntimeError(
-            "No Hindi source_reviewed TSV/TXT files found. "
-            "The dataset folder layout may have changed. First downloaded paths: "
-            + ", ".join(examples)
-        )
-    print(f"Reviewed Hindi-source files selected: {len(candidates)}", flush=True)
-    return sorted(candidates)
+        downloaded.append((filename, Path(local_path)))
+        print(f"Ready: {filename} ({Path(local_path).stat().st_size / 1024**2:.1f} MB)", flush=True)
+    return downloaded
 
 
-def create_jsonl(files: list[Path]) -> tuple[int, Counter, int]:
+def convert_to_jsonl(downloaded: list[tuple[str, Path]]) -> tuple[int, Counter]:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     seen: set[tuple[str, str]] = set()
     counts: Counter = Counter()
-    bad_rows = 0
     total = 0
+    malformed = 0
 
-    with OUTPUT_JSONL.open("w", encoding="utf-8") as out:
-        for path in files:
-            lang = language_code(path)
-            records, rejected = parse_translation_file(path, lang, seen)
-            bad_rows += rejected
-            counts[lang] += len(records)
-            for record in records:
-                out.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with OUTPUT_JSONL.open("w", encoding="utf-8") as output:
+        for filename, path in downloaded:
+            language = "Hindi" if filename.startswith("Hindi") else "Hinglish"
+            file_count = 0
+            for row in iter_json_records(path):
+                if not isinstance(row, dict):
+                    malformed += 1
+                    continue
+                question = str(row.get("question", "") or "").strip()
+                response = str(row.get("response", "") or "").strip()
+                question = re.sub(r"\s+", " ", question)
+                response = re.sub(r"\s+", " ", response)
+                if not (8 <= len(question) <= 3000 and 20 <= len(response) <= 12000):
+                    malformed += 1
+                    continue
+                key = (question.casefold(), response.casefold())
+                if key in seen:
+                    continue
+                seen.add(key)
+                record = {
+                    "messages": [
+                        {"role": "user", "content": question},
+                        {"role": "assistant", "content": response},
+                    ],
+                    "source": f"{DATASET_ID}/{filename}",
+                    "language": language,
+                }
+                output.write(json.dumps(record, ensure_ascii=False) + "\n")
                 total += 1
+                file_count += 1
+            counts[language] += file_count
+            print(f"{language}: {file_count:,} accepted rows", flush=True)
 
-    if total < 100:
+    if total < 10000:
         raise RuntimeError(
-            f"Only {total} unique reviewed translation pairs were parsed. "
-            "Refusing to proceed; inspect the downloaded file schema."
+            f"Only {total:,} records were parsed. Expected a substantially larger "
+            "public Hindi/Hinglish corpus. Check the JSON schema before proceeding."
         )
 
     attribution = ROOT / "DATASET_ATTRIBUTION.md"
     attribution.write_text(
         "# Dataset attribution\n\n"
-        "- Dataset: Hindi to Indian Languages Tourism Translation Dataset\n"
-        "- Publisher: Centre of Indian Language Data (COILD / AIKosh)\n"
+        f"- Dataset: IndicVault ({DATASET_ID})\n"
+        "- Publisher: Maya Research\n"
         f"- Source: https://huggingface.co/datasets/{DATASET_ID}\n"
-        "- Licence shown on dataset card: CC BY 4.0\n"
-        "- Selection: Hindi-source, source-reviewed tourism TSV/TXT files.\n"
-        "- Transformation: source/target text normalization, exact pair de-duplication, "
-        "and conversion to chat-style JSONL.\n"
-        "- Keep this attribution with derivative material and verify the current "
-        "dataset card before redistribution.\n",
+        "- Licence shown on dataset card: MIT\n"
+        "- Files used: Hindi100k.json and Hinglish100k.json.\n"
+        "- Transformation: whitespace normalization, exact question/response "
+        "deduplication, and conversion to chat-style JSONL.\n"
+        "- The corpus spans multiple everyday topics, including travel; it is not "
+        "exclusively a travel-domain dataset. Wanderly's own travel seed examples "
+        "are also included.\n",
         encoding="utf-8",
     )
-    print(f"Unique translation pairs: {total:,}", flush=True)
-    print(f"Pairs per target language folder: {dict(counts)}", flush=True)
-    print(f"Rejected/short/malformed rows: {bad_rows:,}", flush=True)
+    print(f"Unique accepted QA records: {total:,}", flush=True)
+    print(f"Rows by language: {dict(counts)}", flush=True)
+    print(f"Skipped malformed/short rows: {malformed:,}", flush=True)
     print(f"Prepared JSONL: {OUTPUT_JSONL}", flush=True)
-    print(f"JSONL size: {OUTPUT_JSONL.stat().st_size / 1024**2:.2f} MB", flush=True)
-    return total, counts, bad_rows
+    print(f"Prepared JSONL size: {OUTPUT_JSONL.stat().st_size / 1024**2:.1f} MB", flush=True)
+    return total, counts
 
 
 def prepare_and_tokenize() -> tuple[int, int]:
@@ -168,7 +170,7 @@ def prepare_and_tokenize() -> tuple[int, int]:
     )
 
     artifacts = ROOT / "slm" / "artifacts"
-    # train.py caches uint16 token files; invalidate them after every tokenizer rebuild.
+    # Remove uint16 caches whenever tokenizer or corpus is regenerated.
     for name in ("train.bin", "val.bin"):
         cached = artifacts / name
         if cached.exists():
@@ -181,15 +183,14 @@ def prepare_and_tokenize() -> tuple[int, int]:
     val_tokens = len(tokenizer.encode(val_text).ids)
 
     report = {
+        "dataset": DATASET_ID,
         "train_tokens": train_tokens,
         "validation_tokens": val_tokens,
         "total_tokens": train_tokens + val_tokens,
         "vocabulary_size": tokenizer.get_vocab_size(),
         "model_pretraining_started": False,
     }
-    (artifacts / "data_report.json").write_text(
-        json.dumps(report, indent=2), encoding="utf-8"
-    )
+    (artifacts / "data_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("\n========== WANDERLY DATA REPORT ==========", flush=True)
     print(json.dumps(report, indent=2), flush=True)
     print("==========================================", flush=True)
@@ -197,17 +198,18 @@ def prepare_and_tokenize() -> tuple[int, int]:
 
 
 def main() -> None:
-    files = download_reviewed_files()
-    total, _, _ = create_jsonl(files)
+    downloaded = download_files()
+    total, _ = convert_to_jsonl(downloaded)
     train_tokens, val_tokens = prepare_and_tokenize()
-    if train_tokens < 1000 or val_tokens < 258:
+    if train_tokens < 250_000 or val_tokens < 258:
         raise RuntimeError(
-            "Prepared corpus is too small for the selected 256-token training context. "
-            f"Train={train_tokens}, validation={val_tokens}. Do not start pretraining."
+            "Prepared corpus is below the pilot-training threshold. "
+            f"Train={train_tokens:,}, validation={val_tokens:,}. "
+            "Do not start pretraining with such a small corpus."
         )
     print(
-        f"DATA PREPARATION COMPLETE: {total:,} pairs, "
-        f"{train_tokens + val_tokens:,} tokens. Training has NOT started.",
+        f"DATA PREPARATION COMPLETE: {total:,} QA records, "
+        f"{train_tokens + val_tokens:,} tokens. Model pretraining has NOT started.",
         flush=True,
     )
 
