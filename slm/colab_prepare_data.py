@@ -52,16 +52,22 @@ def iter_json_records(path: Path):
                 sample_lines.append(line)
             if len(sample_lines) >= 3:
                 break
-    is_jsonl = bool(sample_lines)
+    is_jsonl = len(sample_lines) >= 2
     for line in sample_lines:
         try:
             parsed = json.loads(line)
-            if not isinstance(parsed, dict):
+            if not isinstance(parsed, dict) or not ({"question", "response"} <= set(parsed.keys())):
                 is_jsonl = False
                 break
         except json.JSONDecodeError:
             is_jsonl = False
             break
+    if len(sample_lines) == 1:
+        try:
+            parsed = json.loads(sample_lines[0])
+            is_jsonl = isinstance(parsed, dict) and {"question", "response"} <= set(parsed.keys())
+        except json.JSONDecodeError:
+            is_jsonl = False
     if is_jsonl:
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
