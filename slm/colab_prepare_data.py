@@ -230,6 +230,10 @@ def prepare_and_tokenize() -> tuple[int, int]:
 
 
 def main() -> None:
+    # Remove any partial output from the earlier restricted COILD attempt.
+    stale_file = RAW_DIR / "coild_tourism_source_reviewed.jsonl"
+    if stale_file.exists():
+        stale_file.unlink()
     downloaded = download_files()
     total, _ = convert_to_jsonl(downloaded)
     train_tokens, val_tokens = prepare_and_tokenize()
