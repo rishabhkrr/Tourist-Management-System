@@ -57,8 +57,8 @@ The root `Dockerfile` builds the React frontend and packages it with FastAPI, so
 
 1. Connect Railway to your GitHub account and create a new project from this repository.
 2. Choose branch `modernization/react-python` and deploy from the repository root (Railway detects the root `Dockerfile`).
-3. Add a strong `SECRET_KEY` environment variable. Keep the generated demo credentials for preview only; change them before sharing broadly.
-4. Add a persistent volume mounted at `/data` and set `DATABASE_URL=sqlite:////data/wanderly.db` for a persistent demo database, or attach Railway PostgreSQL and set `DATABASE_URL` to its connection URL.
+3. Set `APP_ENV=production`, a long random `SECRET_KEY`, a private `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD`. The fixed demo admin and traveler accounts are disabled in production.
+4. Attach Railway PostgreSQL and set `DATABASE_URL` to its connection URL (the backend normalizes Railway's PostgreSQL URL prefixes). For a temporary demo instead, attach a persistent volume at `/data` and set `DATABASE_URL=sqlite:////data/wanderly.db`.
 5. Generate a public domain for the service. Railway checks `/api/health` before marking the deployment healthy.
 
 The same-origin deployment serves the React app and its `/api` endpoints from one domain. The local development workflow in the previous section remains unchanged.
