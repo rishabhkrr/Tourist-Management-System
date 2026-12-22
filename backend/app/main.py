@@ -370,7 +370,7 @@ def admin_ai_insights(_:models.User=Depends(require_admin),db:Session=Depends(ge
 def admin_ai_test(_:models.User=Depends(require_admin)):
  cfg=model_config()
  if not cfg["configured"]:
-  raise HTTPException(409,"AI key is not configured. Add AI_API_KEY or HF_TOKEN in the Render environment.")
+  raise HTTPException(409,"Wanderly SLM is not trained or installed yet. Train it with the slm/ scripts, then install checkpoint.pt and tokenizer.json in the configured model directory.")
  try:
   answer=generate_reply("You are a health-check assistant. Reply with exactly: Wanderly AI connection successful.",[{"role":"user","content":"Test the connection."}])
   return {"connected":True,"provider":cfg["provider"],"model":cfg["model"],"sample":answer[:240]}
