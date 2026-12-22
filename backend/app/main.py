@@ -107,12 +107,29 @@ def my_issues(user:models.User=Depends(get_current_user),db:Session=Depends(get_
 
 @app.get("/api/admin/overview")
 def admin_overview(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
- return {"packages":db.scalar(select(func.count(models.Package.id))) or 0,"bookings":db.scalar(select(func.count(models.Booking.id))) or 0,"users":db.scalar(select(func.count(models.User.id)).where(models.User.is_admin.is_(False))) or 0,"pending_bookings":db.scalar(select(func.count(models.Booking.id)).where(models.Booking.status=="Pending")) or 0,"revenue":db.scalar(select(func.coalesce(func.sum(models.Package.price*models.Booking.travelers),0)).join(models.Booking,models.Booking.package_id==models.Package.id).where(models.Booking.status=="Confirmed")) or 0}
+ return {
+  "packages":db.scalar(select(func.count(models.Package.id))) or 0,
+  "active_packages":db.scalar(select(func.count(models.Package.id)).where(models.Package.is_active.is_(True))) or 0,
+  "hidden_packages":db.scalar(select(func.count(models.Package.id)).where(models.Package.is_active.is_(False))) or 0,
+  "bookings":db.scalar(select(func.count(models.Booking.id))) or 0,
+  "confirmed_bookings":db.scalar(select(func.count(models.Booking.id)).where(models.Booking.status=="Confirmed")) or 0,
+  "pending_bookings":db.scalar(select(func.count(models.Booking.id)).where(models.Booking.status=="Pending")) or 0,
+  "users":db.scalar(select(func.count(models.User.id)).where(models.User.is_admin.is_(False))) or 0,
+  "pending_enquiries":db.scalar(select(func.count(models.Enquiry.id)).where(models.Enquiry.status=="Pending")) or 0,
+  "open_issues":db.scalar(select(func.count(models.SupportIssue.id)).where(models.SupportIssue.status!="Resolved")) or 0,
+  "revenue":db.scalar(select(func.coalesce(func.sum(models.Package.price*models.Booking.travelers),0)).join(models.Booking,models.Booking.package_id==models.Package.id).where(models.Booking.status=="Confirmed")) or 0
+ }
 
 @app.get("/api/admin/bookings")
 def admin_bookings(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
  rows=db.scalars(select(models.Booking).options(joinedload(models.Booking.package),joinedload(models.Booking.user)).order_by(models.Booking.created_at.desc())).unique().all()
- return [{"id":b.id,"package_name":b.package.name,"customer":b.user.full_name,"email":b.user.email,"from_date":b.from_date,"to_date":b.to_date,"travelers":b.travelers,"status":b.status,"created_at":b.created_at} for b in rows]
+ return [{
+  "id":b.id,"package_id":b.package_id,"package_name":b.package.name,
+  "location":b.package.location,"image_url":b.package.image_url,"package_price":b.package.price,
+  "customer":b.user.full_name,"email":b.user.email,"mobile":b.user.mobile,
+  "from_date":b.from_date,"to_date":b.to_date,"travelers":b.travelers,
+  "comment":b.comment,"status":b.status,"created_at":b.created_at
+ } for b in rows]
 
 @app.patch("/api/admin/bookings/{booking_id}")
 def update_booking(booking_id:int,status:str=Query(...,pattern="^(Pending|Confirmed|Cancelled)$"),_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
@@ -141,9 +158,23 @@ def admin_delete_package(package_id:int,_:models.User=Depends(require_admin),db:
  if not row: raise HTTPException(404,"Package not found")
  row.is_active=False;db.commit()
 
-@app.get("/api/admin/users",response_model=list[schemas.UserOut])
+@app.get("/api/admin/users")
 def admin_users(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
- return db.scalars(select(models.User).where(models.User.is_admin.is_(False)).order_by(models.User.created_at.desc())).all()
+ users=db.scalars(select(models.User).where(models.User.is_admin.is_(False)).order_by(models.User.created_at.desc())).all()
+ result=[]
+ for user in users:
+  booking_count=db.scalar(select(func.count(models.Booking.id)).where(models.Booking.user_id==user.id)) or 0
+  confirmed_value=db.scalar(
+   select(func.coalesce(func.sum(models.Package.price*models.Booking.travelers),0))
+   .join(models.Booking,models.Booking.package_id==models.Package.id)
+   .where(models.Booking.user_id==user.id,models.Booking.status=="Confirmed")
+  ) or 0
+  result.append({
+   "id":user.id,"full_name":user.full_name,"email":user.email,"mobile":user.mobile,
+   "is_admin":user.is_admin,"created_at":user.created_at,
+   "booking_count":booking_count,"confirmed_value":confirmed_value
+  })
+ return result
 
 @app.get("/api/admin/enquiries")
 def admin_enquiries(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
@@ -158,7 +189,10 @@ def update_enquiry(enquiry_id:int,status:str=Query(...,pattern="^(Pending|Read|R
 @app.get("/api/admin/issues")
 def admin_issues(_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
  rows=db.scalars(select(models.SupportIssue).options(joinedload(models.SupportIssue.user)).order_by(models.SupportIssue.created_at.desc())).unique().all()
- return [{"id":x.id,"customer":x.user.full_name,"email":x.user.email,"subject":x.subject,"description":x.description,"status":x.status,"created_at":x.created_at} for x in rows]
+ return [{
+  "id":x.id,"customer":x.user.full_name,"email":x.user.email,"mobile":x.user.mobile,
+  "subject":x.subject,"description":x.description,"status":x.status,"created_at":x.created_at
+ } for x in rows]
 
 @app.patch("/api/admin/issues/{issue_id}")
 def update_issue(issue_id:int,status:str=Query(...,pattern="^(Open|In Progress|Resolved)$"),_:models.User=Depends(require_admin),db:Session=Depends(get_db)):
