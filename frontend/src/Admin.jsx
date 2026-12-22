@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Activity, ArrowDownUp, ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check,
+  Activity, ArrowDownUp, ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, Bot, Cpu, Sparkles, TrendingUp, Target,
   CheckCircle2, ChevronDown, CircleAlert, Clock3, Compass, Download, Eye,
   FileText, Filter, LayoutDashboard, Mail, MapPin, MessageSquare, Pencil, Plus,
   RefreshCw, Search, ShieldCheck, Ticket, Trash2, Users, Wallet, X, XCircle
@@ -22,7 +22,8 @@ const modules = [
   {id:'Bookings',label:'Bookings',icon:Ticket,description:'Review and confirm reservations'},
   {id:'Users',label:'Travellers',icon:Users,description:'Customer accounts and activity'},
   {id:'Enquiries',label:'Enquiries',icon:Mail,description:'Website enquiries and leads'},
-  {id:'Issues',label:'Support tickets',icon:MessageSquare,description:'Customer support and resolution'}
+  {id:'Issues',label:'Support tickets',icon:MessageSquare,description:'Customer support and resolution'},
+  {id:'AI',label:'AI & Insights',icon:Sparkles,description:'Small-model assistant and ML intelligence'}
 ]
 const endpoints={Packages:'/admin/packages',Bookings:'/admin/bookings',Users:'/admin/users',Enquiries:'/admin/enquiries',Issues:'/admin/issues'}
 const statusOptions={Bookings:['Pending','Confirmed','Cancelled'],Enquiries:['Pending','Read','Resolved'],Issues:['Open','In Progress','Resolved']}
@@ -69,6 +70,12 @@ function PackageEditor({record,onCancel,onSave,busy}) {
 export default function Admin({user,openAuth,setToast}) {
   const [tab,setTab]=useState('Overview')
   const [overview,setOverview]=useState(null)
+  const [aiInsights,setAiInsights]=useState(null)
+  const [mlQuery,setMlQuery]=useState('nature getaway under ₹25,000')
+  const [mlResults,setMlResults]=useState([])
+  const [mlBusy,setMlBusy]=useState(false)
+  const [aiTesting,setAiTesting]=useState(false)
+  const [aiTestResult,setAiTestResult]=useState(null)
   const [data,setData]=useState({Packages:[],Bookings:[],Users:[],Enquiries:[],Issues:[]})
   const [loading,setLoading]=useState(false)
   const [refreshing,setRefreshing]=useState(false)
@@ -81,6 +88,14 @@ export default function Admin({user,openAuth,setToast}) {
   const [busy,setBusy]=useState(false)
 
   const load=async(target=tab,quiet=false)=>{
+    if(target==='AI'){
+      if(!quiet)setLoading(true)
+      setError('')
+      try{const r=await api.get('/admin/ai/insights');setAiInsights(r.data)}
+      catch(err){setError(apiError(err,'Unable to load AI insights'))}
+      finally{setLoading(false);setRefreshing(false)}
+      return
+    }
     if(target==='Overview'){
       if(!quiet)setLoading(true)
       setError('')
@@ -226,8 +241,62 @@ export default function Admin({user,openAuth,setToast}) {
     </tr>)}</tbody></table></div>
   }
 
+
+  const runAiTest=async()=>{
+    setAiTesting(true);setAiTestResult(null)
+    try{const r=await api.post('/admin/ai/test');setAiTestResult({ok:true,message:r.data.sample||'Connection successful'})}
+    catch(err){setAiTestResult({ok:false,message:apiError(err,'AI connection test failed')})}
+    finally{setAiTesting(false)}
+  }
+  const runMlTest=async e=>{
+    e.preventDefault();setMlBusy(true)
+    try{const r=await api.post('/ai/recommendations',{query:mlQuery,limit:5});setMlResults(r.data.results||[])}
+    catch(err){setToast(apiError(err,'Recommendation test failed'))}
+    finally{setMlBusy(false)}
+  }
+  const renderAI=()=>{
+    if(loading&&!aiInsights)return <div className="adm-loading"><span/><b>Loading AI intelligence…</b></div>
+    if(!aiInsights)return <EmptyState title="AI insights are unavailable" description={error||'Try refreshing the AI workspace.'} action={<button className="adm-btn primary" onClick={()=>load('AI')}>Try again</button>}/>
+    const m=aiInsights.metrics||{},d=aiInsights.demand||{},model=aiInsights.model||{}
+    const maxBar=Math.max(1,...(d.booking_counts||[]))
+    return <div className="adm-ai-page">
+      <div className="adm-section-heading"><div><div className="adm-kicker">INTELLIGENCE CENTRE</div><h2>AI & ML Insights</h2><p>Travel assistant health, package matching and demand intelligence.</p></div><button className="adm-btn secondary" onClick={()=>{setRefreshing(true);load('AI',true)}}><RefreshCw size={14} className={refreshing?'spin':''}/> Refresh insights</button></div>
+      <div className="adm-ai-hero"><div className="adm-ai-hero-icon"><Sparkles size={22}/></div><div className="adm-ai-hero-copy"><div className="adm-kicker">WANDERLY INTELLIGENCE LAYER</div><h3>From traveller questions to smarter trip discovery.</h3><p>Conversational SLM, catalogue-grounded answers and a TF-IDF content recommender. Booking demand trends are calculated from your database.</p></div><span className={'adm-ai-connection '+(model.configured?'online':'offline')}><i/>{model.configured?'Model connected':'Model key needed'}</span></div>
+      <div className="adm-ai-stat-grid">
+        <article className="adm-ai-stat"><span><Bot size={17}/></span><small>Assistant conversations</small><b>{m.assistant_conversations??0}</b><em>{m.assistant_messages??0} messages stored</em></article>
+        <article className="adm-ai-stat"><span><Ticket size={17}/></span><small>Total bookings analysed</small><b>{m.total_bookings??0}</b><em>{m.confirmed_bookings??0} confirmed</em></article>
+        <article className="adm-ai-stat"><span><Target size={17}/></span><small>Cancellation rate</small><b>{m.cancellation_rate??0}%</b><em>{m.cancelled_bookings??0} cancelled bookings</em></article>
+        <article className="adm-ai-stat"><span><Compass size={17}/></span><small>Active packages</small><b>{m.active_packages??0}</b><em>Of {m.catalogue_packages??0} catalogue entries</em></article>
+      </div>
+      <div className="adm-ai-grid">
+        <section className="adm-panel"><div className="adm-panel-head"><div><h3>SLM connection</h3><p>Hosted inference settings and health check</p></div><Cpu size={18}/></div>
+          <div className="adm-ai-model"><div className="adm-ai-model-logo"><Bot size={22}/></div><div><b>{model.name||'Qwen/Qwen3.5-4B'}</b><small>{model.provider||'openai_compatible'} · OpenAI-compatible chat API</small></div></div>
+          <div className="adm-ai-env"><div><span>Provider key</span><b>{model.configured?'Configured':'Not configured'}</b></div><div><span>Model ID</span><b>{model.name||'Qwen/Qwen3.5-4B'}</b></div><div><span>Provider adapter</span><b>{model.provider||'openai_compatible'}</b></div></div>
+          {!model.configured&&<div className="adm-ai-setup"><b>One-time deployment setup</b><p>In Render → Environment, add <code>AI_API_KEY</code> with your Hugging Face access token. The default router is <code>https://router.huggingface.co/v1</code> and model is <code>Qwen/Qwen3.5-4B</code>. You can override these with <code>AI_BASE_URL</code>, <code>AI_MODEL</code> or switch to <code>AI_PROVIDER=gemini</code>.</p><a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">Create a Hugging Face token <ArrowRight size={13}/></a></div>}
+          <div className="adm-ai-actions"><button className="adm-btn primary" onClick={runAiTest} disabled={!model.configured||aiTesting}>{aiTesting?'Testing…':'Test model connection'} <ArrowRight size={14}/></button>{aiTestResult&&<span className={aiTestResult.ok?'adm-ai-test-ok':'adm-ai-test-error'}>{aiTestResult.ok?'Connected: ':'Test failed: '}{aiTestResult.message}</span>}</div>
+        </section>
+        <section className="adm-panel"><div className="adm-panel-head"><div><h3>Booking demand trend</h3><p>Monthly booking requests from stored records</p></div><TrendingUp size={18}/></div>
+          <div className="adm-ai-forecast"><div><small>Next-month trend estimate</small><b>{d.next_month_forecast??0}</b><span>booking requests</span></div><span className={'adm-ai-confidence '+(d.confidence==='low'?'low':'')}>{d.confidence||'low'} confidence</span></div>
+          <div className="adm-ai-chart">{(d.months||[]).map((month,i)=><div className="adm-ai-chart-col" key={month}><div className="adm-ai-chart-value">{d.booking_counts?.[i]||0}</div><div className="adm-ai-chart-track"><i style={{height:Math.max(4,((d.booking_counts?.[i]||0)/maxBar)*100)+'%'}}/></div><small>{month.slice(5)}</small></div>)}</div>
+          <p className="adm-ai-method">{d.method||'Trend estimate'} · {d.sample_size??0} source records</p>
+        </section>
+      </div>
+      <div className="adm-ai-grid">
+        <section className="adm-panel"><div className="adm-panel-head"><div><h3>ML package matcher</h3><p>Test content-based recommendations using TF-IDF similarity</p></div><Target size={18}/></div>
+          <form className="adm-ai-reco-form" onSubmit={runMlTest}><input value={mlQuery} onChange={e=>setMlQuery(e.target.value)} placeholder="e.g. beach holiday under ₹20,000" minLength="2" required/><button className="adm-btn primary" disabled={mlBusy}>{mlBusy?'Matching…':'Run match'} <ArrowRight size={14}/></button></form>
+          {mlResults.length>0?<div className="adm-ai-reco-results">{mlResults.map(x=><div key={x.id}><span><b>{x.name}</b><small>{x.location} · {x.match_reason}</small></span><strong>{money(x.price)}</strong></div>)}</div>:<div className="adm-ai-placeholder">Try a destination, travel mood or budget to inspect the recommendation ranking.</div>}
+        </section>
+        <section className="adm-panel"><div className="adm-panel-head"><div><h3>Most booked packages</h3><p>Ranking calculated from booking records</p></div><BarChart3 size={18}/></div>
+          {(aiInsights.popular_packages||[]).length?<div className="adm-ai-ranking">{aiInsights.popular_packages.map((x,i)=><div key={x.name}><span className="adm-ai-rank">{i+1}</span><b>{x.name}</b><strong>{x.bookings} bookings</strong></div>)}</div>:<div className="adm-ai-placeholder">Package popularity will appear when booking activity is recorded.</div>}
+        </section>
+      </div>
+      <div className="adm-panel adm-ai-disclaimer"><CircleAlert size={16}/><span><b>Forecasting note:</b> demand estimates are statistical trend projections, not guaranteed future bookings. Confidence is marked low when the dataset is small. The package matcher ranks catalogue text and stated preferences; it does not promise availability.</span></div>
+    </div>
+  }
+
   const renderSection=()=>{
     if(tab==='Overview')return renderOverview()
+    if(tab==='AI')return renderAI()
     const filters=tab==='Packages'?['All','Active','Hidden']:tab==='Users'?[]:['All',...(statusOptions[tab]||[])]
     return <div className="adm-section">
       <div className="adm-section-heading"><div><div className="adm-kicker">{tab==='Users'?'CUSTOMER DIRECTORY':'MANAGEMENT'}</div><h2>{title?.label}</h2><p>{title?.description}</p></div>{tab==='Packages'&&<button className="adm-btn primary" onClick={()=>setModal({type:'edit-package',record:null})}><Plus size={16}/> Add package</button>}</div>
