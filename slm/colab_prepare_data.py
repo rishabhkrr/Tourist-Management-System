@@ -26,6 +26,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_ID = "maya-research/IndicVault"
+DATASET_REVISION = "f2fc12890cf4fdd199b3417574a771c2ce0ac330"
 RAW_DIR = ROOT / "slm" / "data" / "raw"
 OUTPUT_JSONL = RAW_DIR / "indicvault_hindi_hinglish.jsonl"
 FILES = ("Hindi100k.json", "Hinglish100k.json")
@@ -114,6 +115,7 @@ def download_files() -> list[tuple[str, Path]]:
             repo_id=DATASET_ID,
             repo_type="dataset",
             filename=filename,
+            revision=DATASET_REVISION,
         )
         downloaded.append((filename, Path(local_path)))
         print(f"Ready: {filename} ({Path(local_path).stat().st_size / 1024**2:.1f} MB)", flush=True)
@@ -170,6 +172,7 @@ def convert_to_jsonl(downloaded: list[tuple[str, Path]]) -> tuple[int, Counter]:
     attribution.write_text(
         "# Dataset attribution\n\n"
         f"- Dataset: IndicVault ({DATASET_ID})\n"
+        f"- Pinned dataset revision: {DATASET_REVISION}\n"
         "- Publisher: Maya Research\n"
         f"- Source: https://huggingface.co/datasets/{DATASET_ID}\n"
         "- Licence shown on dataset card: MIT\n"
@@ -218,6 +221,7 @@ def prepare_and_tokenize() -> tuple[int, int]:
 
     report = {
         "dataset": DATASET_ID,
+        "dataset_revision": DATASET_REVISION,
         "train_tokens": train_tokens,
         "validation_tokens": val_tokens,
         "total_tokens": train_tokens + val_tokens,
@@ -247,7 +251,7 @@ def existing_artifacts_ready() -> bool:
         return False
     try:
         report = json.loads((artifacts / "data_report.json").read_text(encoding="utf-8"))
-        if report.get("dataset") != DATASET_ID:
+        if report.get("dataset") != DATASET_ID or report.get("dataset_revision") != DATASET_REVISION:
             return False
         train_tokens = (artifacts / "train.bin").stat().st_size // 2
         val_tokens = (artifacts / "val.bin").stat().st_size // 2
